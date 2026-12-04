@@ -1773,6 +1773,8 @@ export function renderPreview(ctx, scene, opts = {}) {
     supersample = 1,
     shadow = 0.45,
     cull = true,
+    panX = 0,
+    panY = 0,
   } = opts;
 
   const sc = scene && scene.tris ? scene : prepareScene(scene || []);
@@ -1825,7 +1827,12 @@ export function renderPreview(ctx, scene, opts = {}) {
   }
   const spanX = Math.max(x1 - x0, 1e-6), spanY = Math.max(y1 - y0, 1e-6);
   const fit = 0.9 * Math.min(W / spanX, H / spanY) * zoom;
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  // Pan is expressed as a fraction of the viewport, so it is independent of
+  // canvas size (the canvas is resized by the quality scaler at any moment) and
+  // of the supersample factor. Screen Y is flipped in the projection (`my - py`),
+  // so panY is subtracted from `my` below: positive panY slides the model up.
+  const mx = (x0 + x1) / 2 - (panX * W) / fit;
+  const my = (y0 + y1) / 2 - (panY * H) / fit;
   const ox = W / 2, oy = H / 2;
 
   // ---- buffers

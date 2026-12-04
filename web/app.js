@@ -73,6 +73,9 @@ let model = null;
 let parts3d = [];
 let scene = null;
 let azimuth = 20, elevation = 26, zoom = 1;
+// Pan is a fraction of the viewport, not a world offset: the renderer re-fits the
+// scene to the canvas every frame, so only a normalised value survives a resize.
+let panX = 0, panY = 0;
 let spin = false;
 let dirty = true;
 let interacting = false;   // true while a slider is being dragged
@@ -675,9 +678,15 @@ const initUI = () => {
     e.currentTarget.classList.toggle("primary", spin);
     if (!spin) noteMovement();   // settle back to full resolution when stopped
   };
-  $("btnTop").onclick = () => { elevation = 90; azimuth = 0; dirty = true; noteMovement(); };
-  $("btnFront").onclick = () => { elevation = 0; azimuth = 0; dirty = true; noteMovement(); };
-  $("btnIso").onclick = () => { elevation = 26; azimuth = 20; zoom = 1; dirty = true; noteMovement(); };
+  // The view presets re-frame, so they clear any pan as well: after panning to
+  // inspect an end, "front" should show the whole piece centred, not the same
+  // off-centre crop at a different angle.
+  const setView = (az, el, z) => {
+    azimuth = az; elevation = el; zoom = z; panX = 0; panY = 0; dirty = true; noteMovement();
+  };
+  $("btnTop").onclick = () => setView(0, 90, zoom);
+  $("btnFront").onclick = () => setView(0, 0, zoom);
+  $("btnIso").onclick = () => setView(20, 26, 1);
   $("btn3mf").onclick = () => download("3mf");
   $("btnStl").onclick = () => download("stl");
   $("btnObj").onclick = () => download("obj");
@@ -803,20 +812,48 @@ async function doBuild() {
 /* ------------------------------------------------------------------- view */
 
 let dragging = false, lastX = 0, lastY = 0, sharpeningTimer = null;
+let panning = false;      // right-button drag (or two-finger scroll) moves the view
+
+// Panning is stored normalised (fraction of the viewport), so it has to be
+// divided by the canvas size in CSS pixels. That makes the drag 1:1 — the model
+// keeps up with the pointer regardless of window size — instead of a fixed
+// factor that would drift as the window resizes.
+
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
 
 cv.addEventListener("pointerdown", (e) => {
-  dragging = true; lastX = e.clientX; lastY = e.clientY;
-  cv.classList.add("drag"); cv.setPointerCapture(e.pointerId);
+  // Right button (2) or middle (1) pans. Left (0) orbits — the behaviour people
+  // already have in their fingers.
+  panning = e.button === 2 || e.button === 1;
+  dragging = !panning;
+  lastX = e.clientX; lastY = e.clientY;
+  cv.classList.add(panning ? "pan" : "drag");
+  cv.setPointerCapture(e.pointerId);
   workEma = 8;              // a fresh drag starts from a neutral estimate
   reveal();
 });
 cv.addEventListener("pointerup", (e) => {
-  dragging = false; cv.classList.remove("drag");
+  dragging = false; panning = false;
+  cv.classList.remove("drag", "pan");
   try { cv.releasePointerCapture(e.pointerId); } catch { /* already released */ }
   sharpeningTimer = setTimeout(() => { if (quality !== 1) { quality = 1; dirty = true; } }, 90);
 });
-cv.addEventListener("pointercancel", () => { dragging = false; cv.classList.remove("drag"); });
+cv.addEventListener("pointercancel", () => {
+  dragging = false; panning = false; cv.classList.remove("drag", "pan");
+});
 cv.addEventListener("pointermove", (e) => {
+  if (panning) {
+    // The model follows the pointer. Signs were measured, not assumed: screen X
+    // is not flipped, but screen Y is (`ay = (my - py) * fit + oy`), so the
+    // renderer maps `my` back up via `my -= panY * H / fit`. Net effect: +panX
+    // moves the piece RIGHT, +panY moves it UP, hence `-dy` for "drag down,
+    // model goes down".
+    panX += (e.clientX - lastX) / Math.max(1, cv.clientWidth);
+    panY -= (e.clientY - lastY) / Math.max(1, cv.clientHeight);
+    lastX = e.clientX; lastY = e.clientY;
+    noteMovement();
+    return;
+  }
   if (!dragging) return;
   // Both axes are subtractive: the model follows the pointer.
   //
@@ -835,7 +872,18 @@ cv.addEventListener("pointermove", (e) => {
 cv.addEventListener("wheel", (e) => {
   e.preventDefault();
   reveal();
-  zoom = Math.max(0.3, Math.min(6, zoom * (e.deltaY > 0 ? 0.9 : 1.1)));
+  // Shift+wheel pans for trackpad users, who have no right button; the deltaY
+  // also carries the horizontal axis on a trackpad's two-finger scroll.
+  if (e.shiftKey) {
+    // Scrolling is not dragging: the convention for a scroll surface is that
+    // wheel-down moves the CONTENT up, so these signs are the opposite of the
+    // pointer-drag ones above (which make the model follow the pointer).
+    const dX = e.deltaX || e.deltaZ || 0;
+    panX -= dX / Math.max(1, cv.clientWidth);
+    panY += e.deltaY / Math.max(1, cv.clientHeight);
+  } else {
+    zoom = Math.max(0.3, Math.min(6, zoom * (e.deltaY > 0 ? 0.9 : 1.1)));
+  }
   noteMovement();
 }, { passive: false });
 
@@ -844,7 +892,7 @@ const touches = new Map();
 cv.addEventListener("pointerdown", (e) => touches.set(e.pointerId, e));
 cv.addEventListener("pointerup", (e) => touches.delete(e.pointerId));
 
-cv.addEventListener("dblclick", () => { azimuth = 20; elevation = 26; zoom = 1; dirty = true; });
+cv.addEventListener("dblclick", () => { azimuth = 20; elevation = 26; zoom = 1; panX = 0; panY = 0; dirty = true; });
 
 let lastSpin = performance.now();
 
@@ -965,7 +1013,7 @@ function frame(now) {
   const t0 = performance.now();
   renderPreview(ctx, scene, {
     width: cv.width, height: cv.height,
-    azimuth, elevation, zoom,
+    azimuth, elevation, zoom, panX, panY,
     bg: stageBg, shadow: stageShadow,
   });
   const work = performance.now() - t0;

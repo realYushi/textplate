@@ -99,7 +99,8 @@ slightly higher ambient so the underside of the plate does not go flat.
   hole diameter and wall thickness.
 - **Magnet pockets** — 1–6 blind pockets on the underside (real holes in the
   bottom slab, so the model stays manifold).
-- **Live 3D preview** — drag to orbit, scroll to zoom, turntable + `iso` /
+- **Live 3D preview** — left-drag orbits, **right-drag pans**, scroll zooms
+  (shift+scroll pans, for trackpads without a right button), turntable + `iso` /
   `top` / `front` presets, double-click to reset. The plate outline is smoothed
   so the text and icon read as one silhouette. Colour legend bottom-right,
   warnings top-left.
