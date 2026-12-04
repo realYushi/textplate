@@ -112,7 +112,7 @@ select all objects and let the slicer union the overlap (parts interpenetrate by
 
 ```bash
 python3 -m http.server 8777     # then open http://localhost:8777/index.html
-node _test.mjs                  # build 18 variants, assert watertight meshes
+node _test.mjs                  # build 19 variants, assert watertight meshes
 node build.mjs                  # regenerate dist/keygen.html
 ```
 
@@ -158,11 +158,18 @@ Two independent costs dominate a naive implementation, and both are handled:
   before any boolean work: the default design went 168 → 31 ms.
   Offsets also use `arcTolerance = 0.018 mm` instead of the effectively-zero
   default that tripled the vertex count on every round join.
-* **Rendering.** The preview is a software rasteriser, so it is fill-rate bound.
-  The scene is flattened once per build (`prepareScene`), the `ImageData` is
-  reused, only dirty frames paint, and during a drag the backing store drops to
-  0.62× and repaints at full resolution 250 ms after the last movement.
-  Measured: 19.8 ms/frame at 1152×724 / 12k triangles, ~55 fps while orbiting.
+* **Rendering.** The preview is a software rasteriser, so it is fill-rate bound —
+  the pixel budget matters far more than the triangle count. Per-triangle
+  normals and the model bounds are computed once in `prepareScene`, the
+  `ImageData` and z-buffer are reused across frames, only dirty frames paint,
+  and each scanline is clipped to the run of pixels the triangle actually
+  covers, so the inner loop does a depth test and nothing else.
+  During a drag the backing store is chosen from a **measured** pixel budget:
+  `adaptMoveBudget()` feeds the real `renderPreview` duration back into a
+  budget that aims at ~12 ms of a 16.7 ms frame (never the frame interval —
+  vsync pins that at 16.7 ms even for a free frame). Full resolution returns
+  90 ms after the pointer is released. Measured at 1512×950: p50 16.7 ms,
+  50–59 fps while orbiting, versus 36–87 ms/frame before.
 
 The rebuild scheduler is a *throttle* with one trailing build — not a debounce,
 which would give no live feedback during a drag — and its interval is scaled by
