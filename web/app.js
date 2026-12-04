@@ -818,7 +818,16 @@ cv.addEventListener("pointerup", (e) => {
 cv.addEventListener("pointercancel", () => { dragging = false; cv.classList.remove("drag"); });
 cv.addEventListener("pointermove", (e) => {
   if (!dragging) return;
-  azimuth += (e.clientX - lastX) * 0.4;
+  // Both axes are subtractive: the model follows the pointer.
+  //
+  // `right = [cos az, sin az, 0]`, so INCREASING azimuth swings world +X toward
+  // the camera axis and a point on the right of the model slides left on
+  // screen — the opposite of the drag. Screen X is not flipped in the
+  // projection (the `my - py` flip below handles Y only), which is why only the
+  // horizontal axis felt reversed. Hence `-dx`. Vertical already reads
+  // correctly because `oy` is flipped: dragging down tips the top face toward
+  // the viewer, which is the usual orbit convention.
+  azimuth -= (e.clientX - lastX) * 0.4;
   elevation = Math.max(-30, Math.min(90, elevation + (e.clientY - lastY) * 0.3));
   lastX = e.clientX; lastY = e.clientY;
   noteMovement();
@@ -945,7 +954,9 @@ function frame(now) {
   requestAnimationFrame(frame);
   resizeCanvas();
   if (spin) {
-    azimuth += (now - lastSpin) * 0.02;
+    // Same sense as a rightward drag, so releasing mid-spin does not appear to
+    // reverse direction.
+    azimuth -= (now - lastSpin) * 0.02;
     noteMovement();
   }
   lastSpin = now;
