@@ -1,0 +1,1995 @@
+/* core.js — keygen in the browser.
+ *
+ * Pure ES module. No build step, no bundler, no server framework: the page
+ * loads it directly. Everything the Python package does (flatten glyphs, boolean
+ * ops, extrude, export STL/OBJ/3MF, raytrace a preview) is reimplemented here so
+ * the same generator runs offline in a tab.
+ *
+ * Layout of this file:
+ *   1. numeric helpers + Clipper bridge
+ *   2. text shaping (opentype.js -> mm polylines, kerning, lines, arc)
+ *   3. shapes (icons, keyring ear)
+ *   4. model build (plate / relief / engraving / magnets / fit)
+ *   5. meshing (earcut + walls) and writers (STL / OBJ / 3MF)
+ *   6. preview raytracer
+ */
+
+/* ------------------------------------------------------------------ 1. util */
+
+const CURVE_STEPS = 10;
+const CLIP_SCALE = 1000; // clipper works in integers: 1/1000 mm
+const SHELLS = new Set(["base", "plate_top"]);
+const OV = 0.15;         // mm of overlap between stacked parts
+
+export const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+/** Call into the global ClipperLib loaded by a plain <script> tag. */
+const CL = () => globalThis.ClipperLib;
+
+/** earcut ships as UMD: the browser build exposes the fn as `.default`. */
+const earcutFn = () =>
+  typeof globalThis.earcut === "function" ? globalThis.earcut : globalThis.earcut.default;
+
+/** A "polys" value is an array of groups; a group is [outerRing, ...holeRings]. */
+export function flattenGroups(groups) {
+  const out = [];
+  for (const g of groups) for (const ring of g) out.push(ring);
+  return out;
+}
+
+function pathsToClipper(polys) {
+  return flattenGroups(polys).map((p) =>
+    p.map(([x, y]) => ({ X: Math.round(x * CLIP_SCALE), Y: Math.round(y * CLIP_SCALE) })),
+  );
+}
+
+function clipperToPaths(paths) {
+  return paths.map((p) => p.map((pt) => [pt.X / CLIP_SCALE, pt.Y / CLIP_SCALE]));
+}
+
+function clipperToGroups(tree) {
+  return polyTreeToGroups(tree).map((g) =>
+    g.map((ring) => ring.map((pt) => [pt.X / CLIP_SCALE, pt.Y / CLIP_SCALE])));
+}
+
+/**
+ * Flatten a PolyTree into [[outer, hole, hole...], ...] groups.
+ * A PolyTree alternates levels: outer -> hole -> island -> hole-in-island...
+ * so only nodes at even depth start a new group.
+ */
+function polyTreeToGroups(node) {
+  const out = [];
+  // A PolyTree alternates outer -> hole -> island -> hole ... A solid nested
+  // inside a hole is its own region (the eyes and mouth of a NotoEmoji smiley
+  // sit inside the ring formed by the face outline). Recursing without
+  // collecting the child region silently deleted every such island.
+  const region = (outerNode) => {
+    const group = [outerNode.Contour()];
+    for (const hole of outerNode.Childs()) {
+      if (hole.Contour().length >= 3) group.push(hole.Contour());
+      for (const island of hole.Childs()) {
+        const g = region(island).filter((r) => r.length >= 3);
+        if (g.length) out.push(g);
+      }
+    }
+    return group;
+  };
+  for (const child of node.Childs()) {
+    const g = region(child).filter((r) => r.length >= 3);
+    if (g.length) out.push(g);
+  }
+  return out;
+}
+
+/**
+ * Boolean op on polygon sets. `polys` is an array of arrays of rings; the first
+ * ring of each is the outer boundary, the rest are holes (even-odd is handled by
+ * Clipper's NonZero/pftEvenOdd flag we pass).
+ */
+export function boolOp(a, b, op) {
+  const c = new (CL().Clipper)();
+  c.AddPaths(pathsToClipper(a), CL().PolyType.ptSubject, true);
+  if (b && b.length) c.AddPaths(pathsToClipper(b), CL().PolyType.ptClip, true);
+  const tree = new (CL().PolyTree)();
+  const ok = c.Execute(
+    op === "union" ? CL().ClipType.ctUnion
+      : op === "diff" ? CL().ClipType.ctDifference
+      : op === "xor" ? CL().ClipType.ctXor
+      : CL().ClipType.ctIntersection,
+    tree,
+    CL().PolyFillType.pftNonZero,
+    CL().PolyFillType.pftNonZero,
+  );
+  if (!ok) return [];
+  return clipperToGroups(tree);
+}
+
+/** Offset (dilate d>0 / erode d<0) of a polygon set, with round joins. */
+export function offset(polys, d, arcTol = 18, join = null) {
+  // arcTolerance is in scaled units (1e-3 mm). 0.2 -> 0.0002 mm made Clipper
+  // emit ~7x more vertices than needed on every round join; 18 -> 0.018 mm is
+  // still far below the nozzle width.
+  const co = new (CL().ClipperOffset)(2, arcTol);
+  co.AddPaths(
+    pathsToClipper(polys),
+    join || CL().JoinType.jtRound,
+    d > 0 ? CL().EndType.etClosedPolygon : CL().EndType.etClosedPolygon,
+  );
+  const tree = new (CL().PolyTree)();
+  co.Execute(tree, d * CLIP_SCALE);
+  return clipperToGroups(tree);
+}
+
+/** Fill raw TrueType contours with the even-odd rule -> polygon groups. */
+/**
+ * Resolve a set of glyph contours into filled polygons.
+ *
+ * NON-ZERO winding, not even-odd. TrueType specifies non-zero for glyph
+ * outlines, and NotoEmoji builds a shape like 🎂 out of overlapping strokes:
+ * with even-odd those overlaps are punched out as holes and the emoji renders
+ * as an empty outline (measured: 122 mm² instead of 346 mm²). Text fonts agree
+ * between the two rules to within 0.7%, where the difference is exactly the
+ * overlap that even-odd wrongly cuts away.
+ */
+export function evenOdd(contours) {
+  const rings = contours.filter((r) => r.length >= 3).map(close);
+  if (!rings.length) return [];
+  const c = new (CL().Clipper)();
+  c.AddPaths(pathsToClipper([rings]), CL().PolyType.ptSubject, true);
+  const tree = new (CL().PolyTree)();
+  c.Execute(CL().ClipType.ctUnion, tree, CL().PolyFillType.pftNonZero, CL().PolyFillType.pftNonZero);
+  return clipperToGroups(tree);
+}
+
+const close = (ring) => {
+  const r = ring.slice();
+  const a = r[0], b = r[r.length - 1];
+  if (a[0] !== b[0] || a[1] !== b[1]) r.push(a);
+  return r;
+};
+
+/**
+ * Weld touching contours apart.
+ *
+ * Two rings that share an exact vertex make the extrude step emit the same edge
+ * from both of them, which breaks edge pairing (4 uses of one edge = an
+ * unpaired-edge count on a model that looks perfect). This happens for real:
+ * curved text and stacked two-line text both produce coincident outlines.
+ * A tiny +d/-d round trip moves each shared vertex onto its own arc so the
+ * rings no longer touch. Must stay small: at 0.02 mm the round join blows
+ * corners back into contact and makes it worse again (measured: 0 -> 151).
+ */
+export function weldContours(polys, eps = 0.003) {
+  if (!polys.length) return polys;
+  // Per group: ClipperOffset compares every input ring against the others, so
+  // one call with ~100 rings costs 63 ms while the same work split over 46
+  // groups costs ~15 ms. Groups are already disjoint solids, so welding them
+  // independently is equivalent — the round trip only unbinds rings that touch
+  // at a point, and that contact is always within a single group.
+  if (polys.length > 4) {
+    const out = [];
+    for (const g of polys) {
+      const grown = offset([g], eps);
+      const back = grown.length ? offset(grown, -eps) : [];
+      out.push(...(back.length ? back : [g]));
+    }
+    if (out.length) return out;
+  }
+  const grown = offset(polys, eps);
+  if (!grown.length) return polys;
+  const back = offset(grown, -eps);
+  return back.length ? back : polys;
+}
+
+/**
+ * Round-trip buffer (+eps then -eps) to smooth away sub-eps pinches, slivers and
+ * self-touching contours that would otherwise break edge pairing in the mesh.
+ */
+export function clean(polys, eps = 0.02) {
+  if (!polys.length) return polys;
+  const grown = offset(polys, eps);
+  if (!grown.length) return polys;
+  const back = offset(grown, -eps);
+  return back.length ? back : polys;
+}
+
+/**
+ * Douglas–Peucker on every ring of a polygon group.
+ *
+ * Flattened TrueType curves arrive at ~10 segments per curve, which makes the
+ * offset step (superlinear in vertex count) dominate the whole build: 1570
+ * points cost 124 ms, 362 points cost 8 ms. A 0.02 mm tolerance is far below
+ * what a 0.4 mm nozzle can resolve, so this is free accuracy-wise — but it
+ * must be gentler for export, hence the tolerance is a parameter.
+ */
+export function simplifyPolys(polys, tol) {
+  if (!(tol > 0)) return polys;
+  const out = [];
+  for (const group of polys) {
+    const g = [];
+    for (const ring of group) {
+      const r = ring.length > 3 ? dpRing(ring, tol) : ring;
+      if (r.length >= 3) g.push(r);
+    }
+    if (g.length) out.push(g);
+  }
+  return out;
+}
+
+function dpRing(ring, tol) {
+  const n = ring.length;
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+  const t2 = tol * tol;
+  const stack = [0, n - 1];
+  while (stack.length) {
+    const b = stack.pop(), a = stack.pop();
+    if (b - a < 2) continue;
+    const ax = ring[a][0], ay = ring[a][1];
+    const dx = ring[b][0] - ax, dy = ring[b][1] - ay;
+    const len2 = dx * dx + dy * dy;
+    let best = -1, bi = -1;
+    for (let i = a + 1; i < b; i++) {
+      const px = ring[i][0], py = ring[i][1];
+      let d2;
+      if (len2 < 1e-12) {
+        d2 = (px - ax) ** 2 + (py - ay) ** 2;
+      } else {
+        let t = ((px - ax) * dx + (py - ay) * dy) / len2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        d2 = (px - ax - t * dx) ** 2 + (py - ay - t * dy) ** 2;
+      }
+      if (d2 > best) { best = d2; bi = i; }
+    }
+    if (best > t2) { keep[bi] = 1; stack.push(a, bi, bi, b); }
+  }
+  const res = [];
+  for (let i = 0; i < n; i++) if (keep[i]) res.push(ring[i]);
+  return res.length >= 3 ? res : ring;
+}
+
+export function bounds(polys) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const ring of flattenGroups(polys)) for (const [x, y] of ring) {
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  }
+  if (!isFinite(x0)) return { x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 };
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+}
+
+const mapRings = (polys, fn) => polys.map((g) => g.map((ring) => ring.map(fn)));
+
+export const translate = (polys, dx, dy) => mapRings(polys, ([x, y]) => [x + dx, y + dy]);
+export const scalePolys = (polys, k) => mapRings(polys, ([x, y]) => [x * k, y * k]);
+
+export function rotate(polys, deg) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return mapRings(polys, ([x, y]) => [x * c - y * s, x * s + y * c]);
+}
+
+const circleRing = (cx, cy, r, n = 64) => {
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  return close(pts);
+};
+const circle = (cx, cy, r, n = 64) => [circleRing(cx, cy, r, n)];
+
+const roundRectPath = (x0, y0, x1, y1, r, n = 8) => {
+  const pts = [];
+  const corners = [
+    [x1 - r, y0 + r, -90, 0],
+    [x1 - r, y1 - r, 0, 90],
+    [x0 + r, y1 - r, 90, 180],
+    [x0 + r, y0 + r, 180, 270],
+  ];
+  for (const [cx, cy, a0, a1] of corners) {
+    for (let i = 0; i <= n; i++) {
+      const a = ((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180;
+      pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+  }
+  return close(pts);
+};
+
+/* --------------------------------------------------------------- 2. shaping */
+
+/**
+ * Flatten one opentype Path into closed millimetre contours.
+ * `sizeMm` is the em size (same meaning as OpenSCAD's text(size=)).
+ */
+export function pathToContours(path) {
+  // opentype.js already returns millimetres (we ask for sizeMm) but with a
+  // y-down / baseline-at-0 convention, so flip y to get +y = up.
+  const k = 1;
+  const out = [];
+  let cur = null;
+  let px = 0, py = 0;
+  const push = (x, y) => { cur.push([x * k, -y * k]); px = x; py = y; };
+  for (const c of path.commands) {
+    if (c.type === "M") {
+      cur = [];
+      out.push(cur);
+      push(c.x, c.y);
+    } else if (c.type === "L") {
+      push(c.x, c.y);
+    } else if (c.type === "Q") {
+      const x0 = px, y0 = py;
+      for (let i = 1; i <= CURVE_STEPS; i++) {
+        const t = i / CURVE_STEPS, u = 1 - t;
+        push(u * u * x0 + 2 * u * t * c.x1 + t * t * c.x,
+             u * u * y0 + 2 * u * t * c.y1 + t * t * c.y);
+      }
+    } else if (c.type === "C") {
+      const x0 = px, y0 = py;
+      for (let i = 1; i <= CURVE_STEPS; i++) {
+        const t = i / CURVE_STEPS, u = 1 - t;
+        push(
+          u * u * u * x0 + 3 * u * u * t * c.x1 + 3 * u * t * t * c.x2 + t * t * t * c.x,
+          u * u * u * y0 + 3 * u * u * t * c.y1 + 3 * u * t * t * c.y2 + t * t * t * c.y,
+        );
+      }
+    } else if (c.type === "Z") {
+      cur = null;
+    }
+  }
+  return out.filter((p) => p.length > 2);
+}
+
+/* ------------------------------------------------------ 2b. emoji sequences */
+
+/**
+ * Collect the type-4 (ligature) GSUB subtables from a font.
+ *
+ * opentype.js ships a shaper, but it only registers features inside `arab` and
+ * `latn` *word contexts* (`defaultRenderOptions.features`), so emoji text never
+ * enters a context and none of the font's substitutions are ever applied —
+ * `👨‍👩‍👧` comes back as five separate glyphs. Emoji fonts encode ZWJ sequences,
+ * regional-indicator flags, keycaps and skin tones as ordinary GSUB ligatures
+ * (Noto Emoji has 227 subtable coverages for them), so the substitution can be
+ * driven directly from the tables.
+ */
+function ligatureTables(font) {
+  const gsub = font.tables && font.tables.gsub;
+  if (!gsub || !gsub.lookups) return [];
+  const out = [];
+  for (const lk of gsub.lookups) {
+    for (const st of lk.subtables || []) {
+      if (lk.lookupType === 4 && st.substFormat === 1 && st.ligatureSets && st.coverage) {
+        const cov = st.coverage.glyphs || st.coverage;
+        if (cov && typeof cov.indexOf === "function") out.push({ cov, sets: st.ligatureSets });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Replace glyph-id sequences by the font's ligatures (longest match wins).
+ *
+ * `components` in a ligature record excludes the parent glyph (which the
+ * coverage index already matched), so a match consumes `1 + components.length`.
+ * Repeated passes are needed because one substitution can expose another
+ * (`👍` + tone -> `👍`, then that result joins with ZWJ + 🦰).
+ */
+export function applyLigatures(font, gids) {
+  const tables = font.__ligTables || (font.__ligTables = ligatureTables(font));
+  if (!tables.length || !gids.length) return gids.slice();
+  let seq = gids.slice();
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    const out = [];
+    let i = 0;
+    while (i < seq.length) {
+      let best = null;
+      for (const t of tables) {
+        const ci = t.cov.indexOf(seq[i]);
+        if (ci < 0) continue;
+        const set = t.sets[ci];
+        if (!set) continue;
+        for (const lig of set) {
+          const comps = lig.components || [];
+          if (1 + comps.length > seq.length - i) continue;
+          if (best && comps.length <= best.comps.length) continue;
+          let ok = true;
+          for (let j = 0; j < comps.length; j++) {
+            if (seq[i + 1 + j] !== comps[j]) { ok = false; break; }
+          }
+          if (ok) best = { comps, ligGlyph: lig.ligGlyph };
+        }
+      }
+      if (best) {
+        out.push(best.ligGlyph);
+        i += 1 + best.comps.length;
+        changed = true;
+      } else {
+        out.push(seq[i]);
+        i += 1;
+      }
+    }
+    seq = out;
+    if (!changed) break;
+  }
+  return seq;
+}
+
+/**
+ * Cluster a string into glyph runs, resolving emoji sequences to one glyph.
+ *
+ * Also drops variation selectors and ZWJ when the font has no ligature for the
+ * cluster, because their advance is often non-zero and would otherwise leave a
+ * visible hole between glyphs.
+ */
+/**
+ * Resolve one cluster against one font. Returns [] when the font cannot draw it.
+ *
+ * A cluster is "drawable" only if EVERY base codepoint has a glyph — otherwise
+ * a name typed as `Happy 🎂` would render `🎂` as the primary font's .notdef box
+ * instead of falling through to the emoji font.
+ */
+function clusterGids(font, cluster) {
+  const zwj = font.charToGlyphIndex("\u200d");
+  const gids = [];
+  let missing = false;
+  for (const ch of cluster) {
+    const cp = ch.codePointAt(0);
+    // Variation selectors are presentation hints with no ink. Emoji fonts do
+    // NOT include them in their ligature records (Noto Emoji maps `one`+`20E3`
+    // to a keycap, not `one`+`FE0F`+`20E3`), so leaving them in would make
+    // every sequence fail to match.
+    if (isVariationSelector(cp)) continue;
+    const g = font.charToGlyphIndex(ch);
+    if (!g) { missing = true; break; }
+    gids.push(g);
+  }
+  if (missing) return [];
+  const out = [];
+  for (const gid of applyLigatures(font, gids)) {
+    // A ZWJ that survived shaping matched no ligature; drawing it would add
+    // an unsightly gap (its advance is not zero in these fonts).
+    if (gid === zwj) continue;
+    out.push(gid);
+  }
+  return out;
+}
+
+/**
+ * Resolve a string to a flat list of { font, gid } glyphs.
+ *
+ * With a `fallback` font (the emoji face), any cluster the primary font cannot
+ * draw switches to it — so a single line can mix lettering and emoji. Without
+ * one, the primary font's own glyphs are used (and .notdef for the rest).
+ */
+export function glyphRuns(font, text, fallback = null) {
+  const runs = [];
+  for (const cluster of segmentEmoji(text)) {
+    let picked = clusterGids(font, cluster);
+    let owner = font;
+    if (!picked.length && fallback) {
+      const alt = clusterGids(fallback, cluster);
+      if (alt.length) { picked = alt; owner = fallback; }
+    }
+    if (!picked.length) {
+      // Nothing can draw it: fall back to the notdef glyph so the gap is a
+      // visible box rather than a silent omission.
+      const nd = font.charToGlyphIndex("\ufffd") || 0;
+      picked = [nd];
+    }
+    for (const gid of picked) runs.push({ font: owner, gid });
+  }
+  return runs;
+}
+
+/** True when the string contains codepoints that only an emoji font can draw. */
+export function hasEmoji(text) {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp >= 0x1f000 || (cp >= 0x2190 && cp <= 0x2bff) || cp === 0x20e3
+      || (cp >= 0xfe0f && cp <= 0xfe0f) || cp === 0x200d) return true;
+  }
+  return false;
+}
+
+const isVariationSelector = (cp) => cp >= 0xfe00 && cp <= 0xfe0f;
+
+/* ZWJ and the variation selectors never carry ink of their own. */
+const ZERO_WIDTH = new Set([0x200d, 0xfe0e, 0xfe0f, 0xfe00, 0xfe01, 0xfe02, 0xfe03,
+  0xfe04, 0xfe05, 0xfe06, 0xfe07, 0xfe08, 0xfe09, 0xfe0a, 0xfe0b, 0xfe0c, 0xfe0d]);
+
+const isRegional = (cp) => cp >= 0x1f1e6 && cp <= 0x1f1ff;
+const isModifier = (cp) => cp >= 0x1f3fb && cp <= 0x1f3ff;   // skin tones
+const isHair = (cp) => cp >= 0x1f9b0 && cp <= 0x1f9b3;        // red/curly/white/bald
+
+/**
+ * Split text into grapheme-ish clusters that the font can ligate as a unit.
+ *
+ * This is intentionally a small, emoji-specific approximation of UAX #29: it
+ * groups a base codepoint with its emoji modifiers, its variation selectors,
+ * anything joined through ZWJ, and pairs regional indicators into flags. That
+ * covers every RGI sequence without pulling in a full segmenter.
+ */
+export function segmentEmoji(text) {
+  const cps = [...text];
+  const out = [];
+  let i = 0;
+  while (i < cps.length) {
+    const cp = cps[i].codePointAt(0);
+    // a flag is exactly two regional indicators
+    if (isRegional(cp) && i + 1 < cps.length && isRegional(cps[i + 1].codePointAt(0))) {
+      out.push(cps[i] + cps[i + 1]);
+      i += 2;
+      continue;
+    }
+    let cluster = cps[i];
+    i++;
+    while (i < cps.length) {
+      const n = cps[i].codePointAt(0);
+      if (isModifier(n) || isHair(n) || isVariationSelector(n)) {
+        cluster += cps[i];
+        i++;
+        continue;
+      }
+      // keycap sequences: base + VS16 + U+20E3
+      if (n === 0x20e3) { cluster += cps[i]; i++; continue; }
+      // A joiner binds the NEXT character into this cluster, and that
+      // character in turn may carry its own selectors — so keep looping
+      // instead of ending the cluster at the ZWJ.
+      if (n === 0x200d) {
+        cluster += cps[i];
+        i++;
+        if (i < cps.length) { cluster += cps[i]; i++; }
+        continue;
+      }
+      break;
+    }
+    out.push(cluster);
+  }
+  return out;
+}
+
+/**
+ * Shape `text` into polygons. Returns { polys, lines: [{advance, asc, desc}], upem }.
+ * `sizeMm` may be a number (all lines) or an array (per line, shortened with the last value).
+ */
+export function shapeText(font, text, opts = {}) {
+  const {
+    sizeMm = 7.5,
+    letterSpacing = 0,
+    lineGap = 0,
+    align = "center",
+    uppercase = false,
+    curveDeg = 0,
+    emojiFont = null,
+  } = opts;
+  const upem = font.unitsPerEm;
+  const raw = uppercase ? text.toUpperCase() : text;
+  const lines = raw.split("\n");
+  const sizes = Array.isArray(sizeMm) ? sizeMm : lines.map(() => sizeMm);
+
+  // ---- per line: glyph contours in mm plus metrics
+  const lineData = lines.map((line, li) => {
+    const size = sizes[Math.min(li, sizes.length - 1)];
+    let x = 0;
+    const contours = [];
+    let prev = null;
+    // Walk resolved glyphs rather than characters: a ZWJ family or a flag is
+    // ONE glyph in the font, and shaping it character-by-character would place
+    // every component separately. Each glyph carries its own face, because a
+    // mixed line can switch to the emoji font mid-word.
+    for (const { font: gf, gid } of glyphRuns(font, line, opts.emojiFont || null)) {
+      const glyph = gf.glyphs.get(gid) || gf.glyphs.get(0);
+      const kf = size / gf.unitsPerEm;
+      if (prev && prev.font === gf) x += gf.getKerningValue(prev.glyph, glyph) * kf;
+      const p = glyph.getPath(x, 0, size);
+      for (const c of pathToContours(p)) contours.push(c);
+      x += glyph.advanceWidth * kf + letterSpacing;
+      prev = { font: gf, glyph };
+    }
+    const scale = font.tables.os2?.sCapHeight
+      ? font.tables.os2.sCapHeight / upem
+      : 0.7;
+    return {
+      contours,
+      advance: Math.max(0, x - letterSpacing),
+      asc: (font.ascender / upem) * size,
+      desc: (font.descender / upem) * size,
+      cap: scale * size,
+      size,
+    };
+  });
+
+  // ---- vertical placement: line 1 on top, walk downwards
+  const gap = lineGap;
+  let top = lineData[0].asc;
+  for (const ld of lineData) ld.yTop = top;
+  for (let i = 1; i < lineData.length; i++) {
+    top -= lineData[i - 1].cap + gap + lineData[i].cap;
+    lineData[i].yTop = top;
+  }
+  const placed = lineData.map((ld) => {
+    const dy = ld.yTop - ld.asc;
+    return ld.contours.map((c) => c.map(([x, y]) => [x, y + dy]));
+  });
+  // horizontal alignment
+  const width = Math.max(...lineData.map((l) => l.advance), 0);
+  const aligned = placed.map((contours, i) => {
+    const dx = align === "left" ? 0 : align === "right" ? width - lineData[i].advance : (width - lineData[i].advance) / 2;
+    return contours.map((c) => c.map(([x, y]) => [x + dx, y]));
+  });
+
+  let contours = aligned.flat();
+  // vertical centring of the whole block
+  const all = boundsOfContours(contours);
+  const cy = (all.y0 + all.y1) / 2;
+  contours = contours.map((c) => c.map(([x, y]) => [x, y - cy]));
+
+  if (Math.abs(curveDeg) > 0.5) {
+    contours = bendToArc(contours, curveDeg);
+  }
+  // Resolve overlaps on a simplified copy. `evenOdd` runs a full Clipper union,
+  // and its cost is quadratic-ish in ring points: 16 586 raw points cost 123 ms,
+  // the same rings at 0.02 mm cost 33 ms and give the identical 46 groups /
+  // 100 rings. The raw contours are still returned for callers that need exact
+  // glyph outlines (only the export path uses `polys`).
+  const tol = opts.simplifyTol > 0 ? opts.simplifyTol : 0;
+  const forUnion = tol
+    ? contours.map((r) => {
+        const g = simplifyPolys([[r]], tol);
+        // g is [group], group is [ring] — unwrap both, and keep the original
+        // ring when simplification collapses it below a triangle.
+        const simp = g.length && g[0].length ? g[0][0] : null;
+        return simp || r;
+      })
+    : contours;
+  return {
+    polys: evenOdd(forUnion),
+    contours,
+    lines: lineData.map((l) => ({ advance: l.advance, cap: l.cap })),
+    width,
+    upem,
+  };
+}
+
+function boundsOfContours(contours) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const c of contours) for (const [x, y] of c) {
+    if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y;
+  }
+  if (!isFinite(x0)) return { x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 };
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Bend text along an arc of `deg` total sweep (0 = flat). */
+export function bendToArc(contours, deg) {
+  const bb = boundsOfContours(contours);
+  const sweep = (Math.abs(deg) * Math.PI) / 180;
+  const R = Math.max(bb.w, 1e-3) / Math.max(sweep, 1e-6);
+  const mid = (bb.x0 + bb.x1) / 2;
+  // Wrap the text around a circle of radius R whose centre sits R below the
+  // baseline: local height maps to radius, horizontal offset to angle, so the
+  // middle of the string rises and its ends fall (an arch, not a bowl).
+  const out = contours.map((c) =>
+    c.map(([x, y]) => {
+      const theta = (x - mid) / R;
+      const rho = R + (y - bb.y0);
+      return [Math.sin(theta) * rho, -R + Math.cos(theta) * rho];
+    }),
+  );
+  // shift so the shape sits around the origin, then rotate to sit tangent
+  const after = boundsOfContours(out);
+  const dx = -(after.x0 + after.x1) / 2, dy = -(after.y0 + after.y1) / 2;
+  return out.map((c) => c.map(([x, y]) => [x + dx, y + dy]));
+}
+
+/* --------------------------------------------------------------- 3. icons */
+
+/**
+ * The icon IS an emoji — there is no second icon set to maintain.
+ *
+ * Icons used to be 16 hand-drawn SVG paths. Every one of them already existed
+ * as a better-drawn emoji in the font we ship, so those paths were duplicated
+ * artwork: two sets to keep visually consistent, and the hand-drawn ones could
+ * not be swapped for anything outside their table. An icon is now any emoji.
+ */
+export const ICONS = {};
+
+/** Presets offered as tiles in the picker. Any other emoji works by typing. */
+/* Chosen for bold silhouettes: an icon is small, and line-art emoji with
+ * hairlines print badly. Measured stroke width at an 11 mm icon is noted. */
+ICONS.presets = [
+  "heart",    // 0.62 mm
+  "star",     // 0.44 mm — the thinnest preset, warns below ~13 mm
+  "sparkle",  // 0.66
+  "moon",     // 0.59
+  "crown",    // 2.55 — solid
+  "bolt",     // 0.63
+  "rainbow",  // 0.57
+  "clover",   // 0.92
+  "bear",     // 4.63 — solid
+  "cat",      // 1.19
+  "unicorn",  // 3.21 — solid
+  "flower",   // 0.62
+  "cake",     // 2.23 — solid
+  "gift",     // 0.86
+  "party",    // 0.69
+  "rocket",   // 1.84
+];
+
+ICONS.glyphs = {
+  heart: "\u2764\ufe0f", star: "\u2b50", sparkle: "\u2728", moon: "\u{1f319}",
+  crown: "\u{1f451}", bolt: "\u26a1", rainbow: "\u{1f308}", clover: "\u{1f340}",
+  bear: "\u{1f43b}", cat: "\u{1f431}", unicorn: "\u{1f984}", flower: "\u{1f33c}",
+  cake: "\u{1f382}", gift: "\u{1f381}", party: "\u{1f389}", rocket: "\u{1f680}",
+};
+
+/**
+ * Shape one emoji (or a short sequence) into icon polygons.
+ *
+ * `size` is the longest axis in mm — the same contract the hand-drawn icons
+ * had, so every icon placement path keeps working unchanged. Emoji advances are
+ * wider than the em box, so the fit is measured on the real outline instead of
+ * being derived from the advance.
+ */
+export function makeIcon(icon, size, emojiFont = null) {
+  const font = emojiFont || ICONS._font;
+  if (!font) throw new Error("icon needs the emoji font");
+  const text = String(icon || "").trim();
+  if (!text) throw new Error("empty icon");
+  const shaped = shapeText(font, text, { sizeMm: Math.max(size, 0.1) });
+  if (!shaped.polys.length) throw new Error(`icon "${text}" has no outline`);
+  const bb = bounds(shaped.polys);
+  const k = size / Math.max(bb.w, bb.h, 1e-9);
+  let polys = scalePolys(shaped.polys, k);
+  const bb2 = bounds(polys);
+  polys = translate(polys, -(bb2.x0 + bb2.x1) / 2, -(bb2.y0 + bb2.y1) / 2);
+  // Relative weld: the icon is scaled to `size`, so a proportional epsilon
+  // separates outlines that touch at a single point without moving anything a
+  // nozzle could resolve. 0.1% of the icon, floored so tiny icons stay sane.
+  return weldContours(polys, Math.max(0.004, size * 0.001));
+}
+
+/** Resolve an icon setting ("heart", "none", or a literal emoji) to a string. */
+export function iconText(icon) {
+  if (!icon || icon === "none") return "";
+  return ICONS.glyphs[icon] || icon;
+}
+
+/* ---------------------------------------------------------------- 4. build */
+
+export const DEFAULTS = {
+  text: "Happy",
+  font: "DynaPuff",
+  sizeLine1: 8,
+  sizeLine2: 6,
+  sizeAuto: false,
+  letterSpacing: 0,
+  lineGap: 1.0,
+  uppercase: false,
+  align: "center",
+  curveDeg: 0,
+  outline: 2.0,
+  baseHeight: 3.0,
+  baseColor: "#D6202A",
+  mode: "raised",
+  raiseHeight: 0.8,
+  textColor: "#FFFFFF",
+  inlay: false,
+  maxWidth: 0,
+  scale: 1.0,
+  icon: "heart",
+  iconSize: 11,
+  iconColor: "#FFC0CB",
+  iconSide: "left",
+  iconGap: 1.2,
+  iconHeight: 0,
+  ring: true,
+  ringStyle: "tab",
+  ringSide: "left",
+  ringHole: 4.0,
+  ringWall: 2.4,
+  ringSlot: 7.0,
+  magnet: false,
+  magnetDiameter: 6,
+  magnetDepth: 2,
+  magnetCount: 1,
+  magnetSpacing: 20,
+};
+
+/** Build all parts of the keychain. `font` is a parsed opentype.js Font. */
+/**
+ * Build once. `opts._fitBias` is a private correction factor used by
+ * buildModel() below to land exactly on `maxWidth`: estimating the final plate
+ * width from the text bbox is always a little off (the closing pass rounds the
+ * outline outwards, and the ear/icon contribute asymmetrically), so the width
+ * limit is enforced by measuring instead of predicting.
+ */
+function buildOnce(cfg, font, opts = {}) {
+  // `fast` skips the export-only hygiene passes (they cost several Clipper
+  // offset rounds per part) so the live preview can keep up with a slider drag.
+  const fast = !!opts.fast;
+  const fitBias = opts._fitBias || 1;
+  const warn = [];
+  const c = { ...DEFAULTS, ...cfg };
+  const text = (c.text ?? "").replace(/\s+$/, "");
+  if (!text.trim()) throw new Error("text is empty");
+
+  const sizes = c.sizeAuto ? [c.sizeLine1] : [c.sizeLine1, c.sizeLine2];
+  // The union inside shapeText is the first big cost; let it run on simplified
+  // rings. Export keeps the raw outlines for the raised text and only the plate
+  // (an envelope of the text, grown 4.6 mm) is derived from the simpler shape.
+  const emSizeNow = Array.isArray(sizes) ? Math.max(...sizes) : sizes;
+  const shaped = shapeText(font, text, {
+    sizeMm: sizes,
+    letterSpacing: c.letterSpacing,
+    lineGap: c.lineGap,
+    align: c.align,
+    uppercase: c.uppercase,
+    curveDeg: c.curveDeg,
+    emojiFont: opts.emojiFont || null,
+    simplifyTol: Math.max(0.012, emSizeNow * 0.0016),
+  });
+  let textPolys = shaped.polys;
+  if (!textPolys.length) throw new Error("text produced no geometry (empty glyphs?)");
+
+  // Drop redundant flattened-curve vertices before any boolean work: the
+  // offset step is superlinear in vertex count. The tolerance is relative to
+  // the text size, because the error a given tolerance produces is a fraction
+  // of the glyph, not a fixed amount: 0.008 mm on 6 mm text costs 0.40% of the
+  // area, the same 0.008 mm on 26 mm text costs 0.08%. Scaling keeps the
+  // quality constant while letting big text simplify much harder — a 26 mm
+  // emoji line drops from 199 ms to 87 ms of offset time for a 0.3% area
+  // change, which is 1/100th of a nozzle width and invisible in print.
+  const emSize = Array.isArray(sizes) ? Math.max(...sizes) : sizes;
+  const tol = fast
+    ? Math.max(0.02, emSize * 0.004)
+    : Math.min(0.035, Math.max(0.006, emSize * 0.0012));
+  // The weld (a +eps/-eps round trip per group) exists so that rings touching
+  // at a single point do not break edge pairing in the exported mesh. The live
+  // preview draws a raster, not a mesh, and the plate pass below re-unions
+  // everything anyway, so `fast` skips it: 12 emoji drop from 301 ms to 190 ms
+  // of build time with no visible difference (the export path still welds).
+  textPolys = fast
+    ? simplifyPolys(textPolys, tol)
+    : weldContours(simplifyPolys(textPolys, tol));
+
+  // ---- fit to max width (leave room for margins and the keyring tab)
+  const mode = c.mode;
+  if (!["raised", "engraved", "floating"].includes(mode)) throw new Error(`bad mode ${mode}`);
+  let reserve = mode === "floating" ? 0 : 2 * c.outline;
+  if (c.ring && mode !== "floating" && (c.ringSide === "left" || c.ringSide === "right")) {
+    // The ear overlaps the plate by 1.2 mm (see _make_ear), so it adds less
+    // than its full diameter — but the closing pass rounds the outline
+    // outwards, which eats that saving back and then some. Measured: the
+    // estimate was 1.0 mm short and a max_width=60 design exported 61.0 mm.
+    // A max width has to be an upper bound, so leave the margin in.
+    reserve += 2 * (c.ringHole / 2 + c.ringWall);
+  }
+  // The icon is part of the footprint when it sits beside the text, and it
+  // scales with the same factor, so it belongs in the fit equation — leaving it
+  // out let a max_width=60 design come out 61 mm wide.
+  let iconBand = 0;
+  if (iconText(c.icon) && (c.iconSide === "left" || c.iconSide === "right")) {
+    iconBand = c.iconSize + c.iconGap;
+  }
+  let fit = 1;
+  if (c.maxWidth > 0) {
+    const tw = bounds(textPolys).w;
+    const scaled = tw + iconBand;
+    if (scaled + reserve > c.maxWidth) {
+      fit = Math.max(0.05, (c.maxWidth - reserve) / scaled);
+    }
+  }
+  if (fit < 1) warn.push(`text scaled by ${fit.toFixed(3)} to fit max_width=${c.maxWidth} mm`);
+  const f = fit * c.scale * fitBias;
+  if (Math.abs(f - 1) > 1e-9) textPolys = scalePolys(textPolys, f);
+
+  // ---- icon
+  let iconPolys = null;
+  if (iconText(c.icon)) {
+    iconPolys = makeIcon(iconText(c.icon), c.iconSize * f, opts.emojiFont || null);
+    const t = bounds(textPolys), i = bounds(iconPolys);
+    const tx = (t.x0 + t.x1) / 2, ty = (t.y0 + t.y1) / 2;
+    const ix = (i.x0 + i.x1) / 2, iy = (i.y0 + i.y1) / 2;
+    if (c.iconSide === "left") iconPolys = translate(iconPolys, t.x0 - c.iconGap - i.w - i.x0, ty - iy);
+    else if (c.iconSide === "right") iconPolys = translate(iconPolys, t.x1 + c.iconGap - i.x0, ty - iy);
+    else if (c.iconSide === "top") iconPolys = translate(iconPolys, tx - ix, t.y1 + c.iconGap - i.y0);
+    else if (c.iconSide === "bottom") iconPolys = translate(iconPolys, tx - ix, t.y0 - c.iconGap - i.h - i.y0);
+    else throw new Error(`bad iconSide ${c.iconSide}`);
+  }
+
+  let relief = iconPolys ? boolOp(textPolys, iconPolys, "union") : textPolys;
+
+  // ---- keyring ear
+  let ear = null, hole = null;
+  if (c.ring && mode !== "floating") {
+    const rOut = c.ringHole / 2 + c.ringWall;
+    const off = c.outline + rOut - 1.2;
+    const b = bounds(relief);
+    let cx, cy;
+    if (c.ringSide === "left") { cx = b.x0 - off; cy = (b.y0 + b.y1) / 2; }
+    else if (c.ringSide === "right") { cx = b.x1 + off; cy = (b.y0 + b.y1) / 2; }
+    else if (c.ringSide === "top") { cx = (b.x0 + b.x1) / 2; cy = b.y1 + off; }
+    else throw new Error(`bad ringSide ${c.ringSide}`);
+    [ear, hole] = makeEar(c, cx, cy, rOut);
+  } else if (c.ring && mode === "floating") {
+    warn.push("floating mode ignores the keyring tab (no plate to attach it to)");
+  }
+
+  // ---- plate
+  // Closing (grow by `smooth`, shrink back) fills the narrow notches that an
+  // outline offset leaves between separate text lines, giving one smooth blob.
+  const smooth = Math.min(1.6, Math.max(0.8, c.outline * 0.9));
+  const total = c.outline + smooth;
+  // Grown in two stages on purpose. ClipperOffset's cost is dominated by how
+  // many ring pairs the union has to resolve: with ~100 rings (one text line of
+  // emoji easily reaches that) a single +4.6 mm offset takes ~815 ms, while a
+  // small +0.8 mm pass first merges all the strokes that are already touching
+  // and the remaining +3.8 mm then costs a fraction of that — measured 815 ms
+  // -> 375 ms for 12 emoji, with IoU 0.9995 against the single-shot result.
+  // Staging is only worth it for a big grow; below ~1.6 mm the bookkeeping of a
+  // second pass outweighs the saving.
+  // The plate is only an ENVELOPE of the relief: it is grown by `total` mm, so
+  // any error the relief simplification makes is buried inside that margin. In
+  // `fast` mode the plate is therefore derived from a coarser relief than the
+  // raised text (which keeps the exact outline) — measured IoU of the plate
+  // against the unsimplified one stays above 0.99 while the point count, and
+  // with it every Clipper pass, drops by ~40%.
+  const plateRelief = fast ? simplifyPolys(relief, tol * 3) : relief;
+  const reliefForPlate = plateRelief.length ? plateRelief : relief;
+
+  const first = total > 1.6 ? Math.min(total, 0.8) : total;
+  let base;
+  if (first < total) {
+    // Per-group for the first, small pass: ClipperOffset's inner loop compares
+    // every input ring against all the others, so one call with 100 rings costs
+    // 194 ms while 46 calls of 1-3 rings each cost 23 ms and produce the same
+    // shape (verified: identical 11 groups / 29 rings after the merge).
+    const grownFirst = [];
+    for (const g of reliefForPlate) grownFirst.push(...offset([g], first));
+    // Merging the parts with a plain boolean union before the big grow is worth
+    // an extra pass: it collapses 46 groups / 63 rings down to 11 / 29 without
+    // the offset machinery, and the following +2.8 mm then costs 38 ms instead
+    // of 121 ms (measured). Overall the plate drops from 889 ms to 160 ms.
+    const merged = boolOp(grownFirst, [], "union");
+    base = offset(offset(merged.length ? merged : grownFirst, total - first), -smooth);
+  } else {
+    base = offset(offset(reliefForPlate, total), -smooth);
+  }
+  if (!base.length) throw new Error("base plate came out empty (outline too small?)");
+  if (ear) base = boolOp(base, ear, "union");
+  if (hole) {
+    const before = base.length;
+    base = boolOp(base, [hole], "diff");
+    if (c.ringStyle === "hole" && base.length > before) {
+      warn.push("ring hole split the plate — increase ring_wall / outline");
+    }
+  }
+
+  // ---- parts
+  const parts = [];
+  const h = c.baseHeight;
+  if (mode === "engraved" && c.raiseHeight >= h - 0.4) {
+    c.raiseHeight = Math.max(0.2, h - 0.4);
+    warn.push(`engrave depth clamped to ${c.raiseHeight.toFixed(2)} mm (keep a 0.4 mm floor)`);
+  }
+
+  if (mode === "floating") {
+    parts.push({ name: "text", polys: relief, z0: 0, z1: h, color: c.textColor });
+  } else if (mode === "engraved") {
+    const depth = c.raiseHeight;
+    const floorZ = h - depth;
+    parts.push({ name: "base", polys: base, z0: 0, z1: floorZ + OV, color: c.baseColor });
+    const top = boolOp(base, relief, "diff");
+    if (!top.length) {
+      warn.push("engraved text covers the whole plate — using raised mode");
+      parts.length = 0;
+      parts.push({ name: "base", polys: base, z0: 0, z1: h, color: c.baseColor });
+    } else {
+      parts.push({ name: "plate_top", polys: top, z0: floorZ - OV, z1: h, color: c.baseColor });
+      if (c.inlay) {
+        if (iconPolys) {
+          parts.push({ name: "text_inlay", polys: textPolys, z0: floorZ - OV, z1: floorZ + 0.2, color: c.textColor });
+          parts.push({ name: "icon_inlay", polys: iconPolys, z0: floorZ - OV, z1: floorZ + 0.2, color: c.iconColor });
+        } else {
+          parts.push({ name: "inlay", polys: relief, z0: floorZ - OV, z1: floorZ + 0.2, color: c.textColor });
+        }
+      }
+    }
+  } else {
+    parts.push({ name: "base", polys: base, z0: 0, z1: h, color: c.baseColor });
+    parts.push({ name: "text", polys: textPolys, z0: h - OV, z1: h + c.raiseHeight, color: c.textColor });
+    if (iconPolys) {
+      const ih = c.iconHeight > 0 ? c.iconHeight : c.raiseHeight;
+      parts.push({ name: "icon", polys: iconPolys, z0: h - OV, z1: h + ih, color: c.iconColor });
+    }
+  }
+
+  // ---- magnet pockets
+  if (c.magnet && mode === "floating") warn.push("floating mode has no plate — magnet pockets skipped");
+  if (c.magnet && mode !== "floating") {
+    const r = c.magnetDiameter / 2;
+    const b = bounds(base);
+    const cy = (b.y0 + b.y1) / 2;
+    const n = Math.max(1, Math.round(c.magnetCount));
+    const holes = [];
+    for (let i = 0; i < n; i++) {
+      holes.push(circleRing((b.x0 + b.x1) / 2 + (i - (n - 1) / 2) * c.magnetSpacing, cy, r, 96));
+    }
+    const depth = Math.min(c.magnetDepth, h - 0.4);
+    if (depth < c.magnetDepth) warn.push(`magnet_depth clamped to ${depth.toFixed(2)} mm (plate too thin)`);
+    // Drill the pockets by splitting the plate at the pocket floor: the lower
+    // slab gets real holes (watertight, no blind-pocket special cases) and the
+    // upper slab bridges over them.
+    const plateParts = parts.filter((p) => SHELLS.has(p.name));
+    const rebuilt = [];
+    for (const p of plateParts) {
+      const zTop = Math.min(p.z1, depth);
+      if (zTop > p.z0 + 0.05) {
+        const lower = { ...p, name: p.name, polys: clean(boolOp(p.polys, [holes], "diff")), z0: p.z0, z1: zTop };
+        rebuilt.push(lower);
+      }
+      if (p.z1 > zTop + 0.05) {
+        // the bridging slab starts at the pocket floor (minus overlap), so it
+        // never fills the pocket back in
+        rebuilt.push({ ...p, z0: Math.max(p.z0, zTop) - OV, z1: p.z1 });
+      } else {
+        rebuilt[rebuilt.length - 1].z1 = p.z1;
+      }
+    }
+    parts.splice(0, parts.length, ...rebuilt, ...parts.filter((p) => !SHELLS.has(p.name)));
+    warn.push(`${n}× magnet pocket Ø${c.magnetDiameter} × ${depth.toFixed(2)} mm (underside)`);
+  }
+
+  // Final hygiene pass: every part must extrude to a watertight shell, with no
+  // pinholes left over from offsetting thin glyph joins. Skipped while dragging.
+  if (!fast) {
+    // `clean` with a 0.02 mm round trip is what BREAKS coincident outlines
+    // (measured: 0 -> 151 unpaired edges), so the weld at 0.003 mm has to be
+    // the last geometric operation, not the first.
+    for (const p of parts) p.polys = dropPinholes(weldContours(p.polys), 0.06);
+  }
+
+  const solid = bounds(parts.flatMap((p) => p.polys));
+  const maxZ = Math.max(...parts.map((p) => p.z1));
+  const info = {
+    text, mode, plateW: round(solid.w), plateH: round(solid.h), maxZ: round(maxZ),
+    parts: parts.map((p) => ({ name: p.name, color: p.color, z0: round(p.z0), z1: round(p.z1) })),
+  };
+  // thin-feature warning via erosion probe (several offset rounds — not for fast mode)
+  if (!fast) {
+    const thin = minFeature(textPolys);
+    if (thin > 0 && thin < 0.45) warn.push(`thinnest text feature ≈ ${thin.toFixed(2)} mm — risky with a 0.4 mm nozzle`);
+    // Emoji are line-art, so icons hit this limit sooner than text does: at
+    // 11 mm, ❤️ has a 0.62 mm stroke but ⭐ only 0.44 mm.
+    if (iconPolys) {
+      const thinIcon = minFeature(iconPolys);
+      if (thinIcon > 0 && thinIcon < 0.45) {
+        warn.push(`thinnest icon stroke ≈ ${thinIcon.toFixed(2)} mm — enlarge the icon or pick a chunkier one`);
+      }
+    }
+  }
+  return { cfg: c, parts, info, warnings: warn, fitted: f };
+}
+
+/**
+ * Build, then enforce `maxWidth` by measurement.
+ *
+ * A single pass would be enough when the estimate were exact, but it is not:
+ * the plate is the text grown by `outline`, closing-smoothed, unioned with the
+ * ear — so its width is not a linear function of the text bbox. Measuring the
+ * result and rescaling is both simpler and strictly correct, and costs one
+ * extra build only in the case where the user asked for a hard limit.
+ */
+export function buildModel(cfg, font, opts = {}) {
+  let out = buildOnce(cfg, font, opts);
+  const max = (out.cfg.maxWidth || 0);
+  if (max > 0) {
+    for (let i = 0; i < 2; i++) {
+      const w = out.info.plateW;
+      if (w <= max + 0.02) break;
+      const bias = (opts._fitBias || 1) * (max / w) * 0.997;
+      opts = { ...opts, _fitBias: bias };
+      out = buildOnce(cfg, font, opts);
+    }
+    // `fitted` is the factor actually applied to the text, for the warning text
+    const w = out.info.plateW;
+    if (w > max + 0.02) out.warnings.push(`could not fit within max_width=${max} mm (got ${w.toFixed(1)} mm)`);
+  }
+  return out;
+}
+
+const round = (v) => Math.round(v * 100) / 100;
+
+function makeEar(c, cx, cy, rOut) {
+  const rIn = c.ringHole / 2;
+  let ear, hole;
+  if (c.ringStyle === "slot") {
+    const halfW = Math.max(c.ringSlot, c.ringHole) / 2;
+    const halfH = Math.min(c.ringHole / 2 + c.ringWall, 3.0);
+    const x0 = cx - halfW - c.ringWall, x1 = cx + halfW + c.ringWall;
+    const rr = Math.min(halfH + c.ringWall, (x1 - x0) / 2);
+    ear = [[roundRectPath(x0, cy - halfH - c.ringWall, x1, cy + halfH + c.ringWall, rr, 10)]];
+    hole = [roundRectPath(cx - halfW, cy - halfH, cx + halfW, cy + halfH, Math.min(halfH, 1.5), 8)];
+    // connect to the plate with a stub
+    ear = boolOp(ear, [[[[cx, cy - 1.2], [cx + halfW + c.ringWall + 2, cy - 1.2],
+                        [cx + halfW + c.ringWall + 2, cy + 1.2], [cx, cy + 1.2]]]], "union");
+  } else if (c.ringStyle === "hole") {
+    ear = [[circleRing(cx, cy, rOut, 96)]];
+    hole = [circleRing(cx, cy, rIn, 96)];
+    ear = boolOp(ear, [[[[cx, cy - 1.4], [cx + rOut + 2, cy - 1.4],
+                        [cx + rOut + 2, cy + 1.4], [cx, cy + 1.4]]]], "union");
+  } else {
+    ear = [[circleRing(cx, cy, rOut, 96)]];
+    hole = [circleRing(cx, cy, rIn, 96)];
+    // paddle connecting the lug to the plate
+    const padW = rOut * 2.2;
+    ear = boolOp(ear, [[[[cx, cy - rOut], [cx + padW, cy - rOut * 0.72],
+                        [cx + padW, cy + rOut * 0.72], [cx, cy + rOut]]]], "union");
+  }
+  return [ear, hole];
+}
+
+/**
+ * Thinnest stroke in the shape, in mm: the largest buffer distance the shape
+ * survives, times two. (Erosion by `d` kills anything thinner than `2d`.)
+ */
+function minFeature(polys) {
+  const THIN = 0.45; // below this a 0.4 mm nozzle struggles
+  // Fast path: survives the threshold erosion -> nothing to warn about.
+  if (offset(polys, -THIN / 2).length) return THIN;
+  let lo = 0.0, hi = THIN / 2;
+  for (let i = 0; i < 6; i++) {
+    const mid = (lo + hi) / 2;
+    if (offset(polys, -mid).length) lo = mid; else hi = mid;
+  }
+  return 2 * lo;
+}
+
+/* -------------------------------------------------------------- 5. meshing */
+
+/** Triangulate a polygon set with earcut: outer rings cw, holes ccw. */
+export function triangulate(polys) {
+  const out = [];
+  for (const ring of polys) {
+    if (ring.length < 4) continue;
+    // ring[0] === ring[last]; earcut wants flat coords + hole indices
+    const flat = [];
+    for (const [x, y] of ring) flat.push(x, y);
+    const tris = earcutFn()(flat);
+    for (let i = 0; i < tris.length; i += 3) {
+      const a = tris[i] * 2, b = tris[i + 1] * 2, c = tris[i + 2] * 2;
+      out.push([
+        [flat[a], flat[a + 1]],
+        [flat[b], flat[b + 1]],
+        [flat[c], flat[c + 1]],
+      ]);
+    }
+  }
+  return out;
+}
+
+/** Group clipper output (outer + hole rings) back into (outer, holes) pairs. */
+const nesting = (v) => {
+  let d = 0, x = v;
+  while (Array.isArray(x)) { d++; x = x[0]; }
+  return d;
+};
+
+const signedArea = (r) => {
+  // Shoelace over the implicit closing edge (rings are not required to repeat
+  // their first point).
+  const n = r.length;
+  if (n < 3) return 0;
+  let a = 0;
+  for (let i = 0; i < n; i++) {
+    const p = r[i], q = r[(i + 1) % n];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a / 2;
+};
+
+export function groupRings(polys) {
+  // Return [[outer, hole...], ...] with every outer ring CCW and every hole CW,
+  // so wall winding and cap winding can rely on orientation alone.
+  const trim = (r) => {
+    // Clipper paths are implicitly closed and glyph contours can self-touch.
+    // Drop repeated points (first == last, and consecutive duplicates) so walls
+    // and caps use the exact same vertex list and no zero-length edges survive.
+    //
+    // EPS is 2e-3 mm on purpose: buffering by a fraction of that (the weld pass)
+    // leaves neighbours this close together, and earcut silently skips such
+    // points, which is how a cap ends up missing an edge the wall still has.
+    const EPS = 2e-3;
+    const same = (a, b) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1] - b[1]) < EPS;
+    const out = [];
+    for (const p of r) if (!out.length || !same(out[out.length - 1], p)) out.push(p);
+    while (out.length > 1 && same(out[0], out[out.length - 1])) out.pop();
+    return out;
+  };
+  // A glyph contour can pass through the same point twice (a "pinch"), which
+  // makes two loops share a vertex and breaks edge pairing in the mesh. Split
+  // such rings into independent loops.
+  const splitRing = (r) => {
+    const seen = new Map();
+    const loops = [];
+    let cur = [];
+    for (const p of r) {
+      const k = p[0].toFixed(4) + ',' + p[1].toFixed(4);
+      if (seen.has(k)) {
+        const start = seen.get(k);
+        const loop = cur.slice(start);
+        if (loop.length >= 3) loops.push(loop);
+        cur = cur.slice(0, start);
+        for (const q of loop) seen.delete(q[0].toFixed(4) + ',' + q[1].toFixed(4));
+      }
+      seen.set(k, cur.length);
+      cur.push(p);
+    }
+    if (cur.length >= 3) loops.push(cur);
+    return loops.length ? loops : [r];
+  };
+  // earcut skips degenerate (collinear) ears, and a skipped vertex leaves its
+  // two ring edges without a cap partner -> the mesh is no longer watertight.
+  // Removing collinear points from the ring itself is geometrically identical
+  // and keeps walls and caps on exactly the same vertex list.
+  const dropCollinear = (r) => {
+    if (r.length < 4) return r;
+    const out = [];
+    const n = r.length;
+    for (let i = 0; i < n; i++) {
+      const a = r[(i - 1 + n) % n], b = r[i], c = r[(i + 1) % n];
+      const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      // 2e-6 mm of perpendicular deviation: far below print resolution
+      if (len > 1e-9 && Math.abs(cross) / len < 2e-6) continue;
+      out.push(b);
+    }
+    return out.length >= 3 ? out : r;
+  };
+  const orientOne = (r0, ccw) => {
+    const r = dropCollinear(trim(r0));
+    const isCcw = signedArea(r) > 0;
+    if (isCcw === ccw) return r;
+    return r.slice().reverse();
+  };
+  const depth = nesting(polys);
+  const groups = depth >= 4
+    ? polys.map((g) => {
+        const ext = g.findIndex((r) => signedArea(r) > 0);
+        const oi = ext < 0 ? 0 : ext;
+        return [g[oi], ...g.filter((_, i) => i !== oi)];
+      })
+    : (() => {
+        const outers = polys.filter((r) => signedArea(r) > 0);
+        const holes = polys.filter((r) => signedArea(r) <= 0);
+        if (!holes.length) return outers.map((r) => [r]);
+        return outers.map((o) => [o, ...holes.filter((h) => pointInRing(h[0], o))]);
+      })();
+
+  const MIN_AREA = 0.06;  // mm² — drop sliver holes that only produce pinholes
+  const out = [];
+  for (const g of groups) {
+    const outerLoops = splitRing(trim(g[0])).map((r) => orientOne(r, true));
+    const holeLoops = g.slice(1)
+      .flatMap((h) => splitRing(trim(h)))
+      .map((r) => orientOne(r, false))
+      .filter((r) => Math.abs(signedArea(r)) >= MIN_AREA);
+    outerLoops.forEach((o, i) => {
+      out.push(i === 0 ? [o, ...holeLoops] : [o]);
+    });
+  }
+  return out;
+}
+
+/** Remove sub-0.06 mm² holes (pinholes from offsetting glyph joins). */
+export function dropPinholes(polys, minArea = 0.06) {
+  const depth = nesting(polys);
+  if (depth < 4) return polys;
+  return polys.map((g) => {
+    const kept = g.filter((r, i) => i === 0 || Math.abs(signedArea(r)) >= minArea);
+    return kept.length ? kept : g.slice(0, 1);
+  });
+}
+
+function pointInRing([x, y], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Earcut with holes for each polygon group. */
+export function triangulateGrouped(polys) {
+  const groups = groupRings(polys);
+  const out = [];
+  for (const group of groups) {
+    const [outer, ...holes] = group;
+    const flat = [];
+    for (const [x, y] of outer) flat.push(x, y);
+    const holeIdx = [];
+    for (const h of holes) {
+      holeIdx.push(flat.length / 2);
+      for (const [x, y] of h) flat.push(x, y);
+    }
+    const tris = earcutFn()(flat, holeIdx, 2);
+    for (let i = 0; i < tris.length; i += 3) {
+      const a = tris[i] * 2, b = tris[i + 1] * 2, c = tris[i + 2] * 2;
+      out.push([
+        [flat[a], flat[a + 1]],
+        [flat[b], flat[b + 1]],
+        [flat[c], flat[c + 1]],
+      ]);
+    }
+  }
+  return out;
+}
+
+/** Extrude one part to a mesh {verts: Float32Array-ish arrays, tris}. */
+export function extrudePart(part) {
+  const verts = [];
+  const tris = [];
+  const groups = groupRings(part.polys);
+  const z0 = part.z0, z1 = part.z1;
+
+  for (const [outer, ...holes] of groups) {
+    // Normalise each ring exactly once, then use ONE vertex list for the walls
+    // and both caps. Calling triangulateGrouped() for the caps re-runs
+    // groupRings() on already-normalised rings, and that second pass (trim +
+    // splitRing + MIN_AREA) picks different boundary points than the walls did,
+    // so the caps stop sharing edges with the walls and the mesh is not
+    // watertight. That was the source of every stray "unpaired edge".
+    const rings = [outer, ...holes].map((ring) => (
+      ring.length > 1
+        && ring[ring.length - 1][0] === ring[0][0]
+        && ring[ring.length - 1][1] === ring[0][1]
+        ? ring.slice(0, ring.length - 1)
+        : ring
+    ));
+
+    // ---- walls
+    // Every ring contributes its vertices once at z0 and once at z1; the caps
+    // below reference THESE indices. Sharing indices (instead of re-pushing the
+    // coordinates and merging by position afterwards) is what keeps the mesh
+    // manifold: two rings that merely touch at a point stay topologically
+    // distinct, whereas a positional merge fuses their vertical edges and a
+    // slicer then sees edges used four times.
+    const ringBase = [];
+    for (const pts of rings) {
+      const n = pts.length;
+      ringBase.push([verts.length, n]);
+      for (const [x, y] of pts) verts.push([x, y, z0]);
+      for (const [x, y] of pts) verts.push([x, y, z1]);
+    }
+    for (const [base, n] of ringBase) {
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        // Rings arrive with the outer boundary CCW and holes CW (see
+        // groupRings), so this single winding already faces out of the solid:
+        // for a CCW outer edge p_i->p_j it yields the outward normal, and for a
+        // CW hole edge it yields the normal pointing into the hole.
+        tris.push(
+          [base + i, base + j, base + n + i],
+          [base + j, base + n + j, base + n + i],
+        );
+      }
+    }
+
+    // ---- caps, triangulated from the very same point lists
+    const flat = [];
+    for (const pts of rings) for (const [x, y] of pts) flat.push(x, y);
+    const holeIdx = [];
+    let acc = rings[0].length;
+    for (let i = 1; i < rings.length; i++) {
+      holeIdx.push(acc);
+      acc += rings[i].length;
+    }
+    const idx = earcutFn()(flat, holeIdx, 2);
+    // Map a flat (earcut) index back to the wall vertex indices. Each ring
+    // stores its z0 copy at base..base+n-1 and its z1 copy at base+n..base+2n-1.
+    const flatToBottom = [], flatToTop = [];
+    for (const [base, n] of ringBase) {
+      for (let i = 0; i < n; i++) { flatToBottom.push(base + i); flatToTop.push(base + n + i); }
+    }
+    for (const up of [false, true]) {
+      const map = up ? flatToTop : flatToBottom;
+      for (let i = 0; i < idx.length; i += 3) {
+        const t = [map[idx[i]], map[idx[i + 1]], map[idx[i + 2]]];
+        tris.push(up ? t : [t[0], t[2], t[1]]);
+      }
+    }
+  }
+
+  // No positional welding here, on purpose. The walls and caps already share
+  // indices, so any remaining merge could only fuse two rings that touch at a
+  // point — which turns a clean pair of vertical edges into one edge used four
+  // times, and that is exactly the "reversed faces / non-manifold" state a
+  // slicer complains about.
+  return dropDegenerate(verts, tris);
+}
+
+/** Remove triangles that collapsed to a line (repeated index or zero area). */
+function dropDegenerate(verts, tris) {
+  const out = [];
+  for (const t of tris) {
+    if (t[0] === t[1] || t[1] === t[2] || t[0] === t[2]) continue;
+    out.push(t);
+  }
+  return { verts, tris: out };
+}
+
+function weld(verts, tris) {
+  const map = new Map();
+  const outVerts = [];
+  const outTris = [];
+  for (const t of tris) {
+    const idx = t.map((i) => {
+      const v = verts[i];
+      const key = `${v[0].toFixed(4)},${v[1].toFixed(4)},${v[2].toFixed(4)}`;
+      let k = map.get(key);
+      if (k === undefined) {
+        k = outVerts.length;
+        map.set(key, k);
+        outVerts.push(v);
+      }
+      return k;
+    });
+    if (idx[0] !== idx[1] && idx[1] !== idx[2] && idx[0] !== idx[2]) outTris.push(idx);
+  }
+  return { verts: outVerts, tris: outTris };
+}
+
+export function mergeMeshes(meshes) {
+  const verts = [], tris = [];
+  for (const m of meshes) {
+    const off = verts.length;
+    for (const v of m.verts) verts.push(v);
+    for (const t of m.tris) tris.push([t[0] + off, t[1] + off, t[2] + off]);
+  }
+  return { verts, tris };
+}
+
+/* --------------------------------------------------------------- 6. writers */
+
+export function toBinarySTL(mesh) {
+  const n = mesh.tris.length;
+  const buf = new ArrayBuffer(84 + n * 50);
+  const dv = new DataView(buf);
+  dv.setUint32(80, n, true);
+  let o = 84;
+  const { verts, tris } = mesh;
+  for (const t of tris) {
+    const a = verts[t[0]], b = verts[t[1]], c = verts[t[2]];
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    dv.setFloat32(o, nx / l, true); dv.setFloat32(o + 4, ny / l, true); dv.setFloat32(o + 8, nz / l, true);
+    o += 12;
+    for (const v of [a, b, c]) {
+      dv.setFloat32(o, v[0], true); dv.setFloat32(o + 4, v[1], true); dv.setFloat32(o + 8, v[2], true);
+      o += 12;
+    }
+    dv.setUint16(o, 0, true); o += 2;
+  }
+  return new Uint8Array(buf);
+}
+
+export function toOBJ(parts) {
+  const lines = ["# keygen export\n"];
+  let off = 1;
+  for (const p of parts) {
+    lines.push(`g ${p.name}\nusemtl ${p.name}\n`);
+    for (const v of p.mesh.verts) lines.push(`v ${v[0].toFixed(4)} ${v[1].toFixed(4)} ${v[2].toFixed(4)}\n`);
+    for (const t of p.mesh.tris) lines.push(`f ${t[0] + off} ${t[1] + off} ${t[2] + off}\n`);
+    off += p.mesh.verts.length;
+  }
+  return lines.join("");
+}
+
+export function toMTL(parts) {
+  const lines = ["# keygen materials\n"];
+  for (const p of parts) {
+    const [r, g, b] = hexRgb(p.color);
+    lines.push(`newmtl ${p.name}\nKd ${(r / 255).toFixed(4)} ${(g / 255).toFixed(4)} ${(b / 255).toFixed(4)}\n`);
+  }
+  return lines.join("");
+}
+
+export function hexRgb(hex) {
+  const h = hex.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+/**
+ * Bambu/Orca-compatible 3MF.
+ *
+ * Structure mirrors what Bambu Studio itself writes (this is the only shape in
+ * which the slicer picks up per-part filament assignments):
+ *
+ *   3D/3dmodel.model          ONE object whose <components> point at
+ *   3D/Objects/object_1.model the meshes, one <object> per colour part
+ *   Metadata/model_settings.config   <part id=i> per part, each with its own
+ *                                    "extruder" -> filament slot
+ *   Metadata/project_settings.config filament_colour[i] -> slot i+1
+ *
+ * Colours are NOT taken from the core-spec <basematerials> (slicers ignore it).
+ */
+export function to3MF(parts, title = "keygen") {
+  // One filament per DISTINCT colour; parts of the same colour share a slot.
+  const palette = [];
+  const slot = parts.map((p) => {
+    const hex = normHex(p.color).toLowerCase();
+    let i = palette.indexOf(hex);
+    if (i < 0) { palette.push(hex); i = palette.length - 1; }
+    return i + 1;
+  });
+
+  // 8-4-4-4-12 hex, matching what Bambu Studio writes (it parses these).
+  // The wrapper object is numbered AFTER the volumes it references, exactly as
+  // Bambu Studio does (3 parts -> wrapper id 4). Reusing id 1 for both the
+  // wrapper and its first component makes the reference self-referential.
+  const WRAP = parts.length + 1;
+  const uuid = (n) => `000000${n.toString(16).padStart(2, "0")}-61cb-4c03-9d28-80fed5dfa1dc`;
+  const volUuid = (n) => `000100${n.toString(16).padStart(2, "0")}-81cb-4c03-9d28-80fed5dfa1dc`;
+
+  /* ---- 3D/Objects/object_1.model: the meshes ---------------------------- */
+  const volObjects = parts.map((p, i) => {
+    const verts = p.mesh.verts.map((v) =>
+      `     <vertex x="${f3(v[0])}" y="${f3(v[1])}" z="${f3(v[2])}"/>`).join("\n");
+    const tris = p.mesh.tris.map((t) =>
+      `     <triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("\n");
+    return `  <object id="${i + 1}" p:UUID="${volUuid(i + 1)}" type="model">\n`
+      + `   <mesh>\n    <vertices>\n${verts}\n    </vertices>\n`
+      + `    <triangles>\n${tris}\n    </triangles>\n   </mesh>\n  </object>`;
+  });
+  const objectsModel = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
+ <metadata name="BambuStudio:3mfVersion">1</metadata>
+ <resources>
+${volObjects.join("\n")}
+ </resources>
+</model>
+`;
+
+  /* ---- 3D/3dmodel.model: one object made of those volumes --------------- */
+  const components = parts.map((_, i) =>
+    `    <component p:path="/3D/Objects/object_1.model" objectid="${i + 1}"`
+    + ` p:UUID="${uuid(i + 1)}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>`);
+  const mainModel = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
+ <metadata name="Application">keygen-web</metadata>
+ <metadata name="BambuStudio:3mfVersion">1</metadata>
+ <metadata name="Title">${escapeXml(title)}</metadata>
+ <metadata name="Description">Generated by keygen</metadata>
+ <resources>
+  <object id="${WRAP}" p:UUID="${uuid(0)}" type="model">
+   <components>
+${components.join("\n")}
+   </components>
+  </object>
+ </resources>
+ <build p:UUID="00000000-b1ec-4553-aec9-835e5b724bb4">
+  <item objectid="${WRAP}" p:UUID="00000001-b1ec-4553-aec9-835e5b724bb4" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/>
+ </build>
+</model>
+`;
+
+  /* ---- Metadata/model_settings.config: part -> extruder ----------------- */
+  const partEntries = parts.map((p, i) => {
+    const faces = p.mesh.tris.length;
+    return `    <part id="${i + 1}" subtype="normal_part" uuid="${volUuid(i + 1).replace(/-81cb/, "-91cb")}">\n`
+      + `      <metadata key="name" value="${escapeXml(p.name)}"/>\n`
+      + `      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n`
+      + `      <metadata key="source_object_id" value="${i}"/>\n`
+      + `      <metadata key="source_volume_id" value="0"/>\n`
+      + `      <metadata key="source_offset_x" value="0"/>\n`
+      + `      <metadata key="source_offset_y" value="0"/>\n`
+      + `      <metadata key="source_offset_z" value="0"/>\n`
+      + `      <metadata key="extruder" value="${slot[i]}"/>\n`
+      + `      <mesh_stat face_count="${faces}" edges_fixed="0" degenerate_facets="0"`
+      + ` facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n`
+      + `    </part>`;
+  });
+  const faceTotal = parts.reduce((a, p) => a + p.mesh.tris.length, 0);
+  const modelSettings = `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="${WRAP}">
+    <metadata key="name" value="${escapeXml(title)}"/>
+    <metadata key="extruder" value="${slot[0]}"/>
+    <metadata face_count="${faceTotal}"/>
+${partEntries.join("\n")}
+  </object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <metadata key="plater_name" value=""/>
+    <metadata key="locked" value="false"/>
+    <metadata key="filament_map_mode" value="Auto For Flush"/>
+    <model_instance>
+      <metadata key="object_id" value="${WRAP}"/>
+      <metadata key="instance_id" value="0"/>
+      <metadata key="identify_id" value="1"/>
+    </model_instance>
+  </plate>
+  <assemble>
+   <assemble_item object_id="${WRAP}" instance_id="0" transform="1 0 0 0 1 0 0 0 1 0 0 0" offset="0 0 0" />
+${parts.map((_, i) => `   <assemble_item object_id="${WRAP}" volume_id="${i}" transform="1 0 0 0 1 0 0 0 1 0 0 0" />`).join("\n")}
+  </assemble>
+</config>
+`;
+
+  /* ---- Metadata/project_settings.config: the palette -------------------- */
+  const colours = palette.map((c) => c.toUpperCase());
+  const per = (v) => colours.map(() => v).join(", ");
+  const projectSettings = `{
+  "printer_model": "Bambu Lab A1 mini",
+  "printer_settings_id": "Bambu Lab A1 mini 0.4 nozzle",
+  "printer_variant": "0.4",
+  "nozzle_diameter": ["0.4"],
+  "print_settings_id": "0.20mm Standard @BBL A1M",
+  "printable_area": ["0x0", "180x0", "180x180", "0x180"],
+  "printable_height": "180",
+  "bed_exclude_area": [],
+  "layer_height": "0.2",
+  "wall_loops": "2",
+  "sparse_infill_density": "15%",
+  "enable_support": "0",
+  "support_type": "normal(auto)",
+  "filament_colour": [${colours.map((c) => `"${c}"`).join(", ")}],
+  "filament_settings_id": [${per('"Bambu PLA Basic @BBL A1M"')}],
+  "filament_type": [${per('"PLA"')}],
+  "filament_ids": [${per('"GFA00"')}],
+  "filament_diameter": [${per('"1.75"')}],
+  "filament_is_support": [${per('"0"')}],
+  "filament_map": [${per('"1"')}],
+  "filament_map_mode": "Auto For Flush"
+}`;
+
+  /* ---- package plumbing ------------------------------------------------- */
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+ <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+ <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>`;
+  const modelRels = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/3D/Objects/object_1.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>`;
+
+  const files = {
+    "[Content_Types].xml": strToU8(contentTypes),
+    "_rels/.rels": strToU8(rels),
+    "3D/3dmodel.model": strToU8(mainModel),
+    "3D/_rels/3dmodel.model.rels": strToU8(modelRels),
+    "3D/Objects/object_1.model": strToU8(objectsModel),
+    "Metadata/model_settings.config": strToU8(modelSettings),
+    "Metadata/project_settings.config": strToU8(projectSettings),
+  };
+  return globalThis.fflate.zipSync(files, { level: 6 });
+}
+
+/** "#D6202A" / "D6202A" / "#D6202AFF" -> "#D6202A" */
+const normHex = (c) => {
+  const h = String(c || "#CCCCCC").replace("#", "").toUpperCase();
+  return "#" + h.slice(0, 6).padEnd(6, "0");
+};
+
+/** "#D6202A" -> "#D6202AFF" (3MF wants an alpha channel) */
+const rgbToHex8 = (c) => normHex(c) + "FF";
+
+const f3 = (v) => (Object.is(v, -0) ? 0 : v).toFixed(3);
+
+const escapeXml = (s) =>
+  String(s).replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+
+const strToU8 = (s) => new TextEncoder().encode(s);
+
+/* --------------------------------------------------------------- 7. preview */
+
+/**
+ * Raytraced-ish preview rendered to an ImageData/Canvas.
+ * Simple painter: project triangles, z-buffer, flat shade. Fast enough for the
+ * ~30k triangle meshes this tool makes (a few ms per frame at 900px).
+ */
+/**
+ * Draw parts with a z-buffered painter's rasteriser.
+ * `parts` is [{ name, color, mesh }] (a bare mesh is also accepted).
+ */
+/**
+ * Z-buffered, flat-shaded preview. `parts` is [{ name, color, mesh }] (a bare
+ * mesh is accepted too). Screen y points down; the camera orbits the origin.
+ */
+/**
+ * Flatten parts into a single scene once, so the renderer doesn't re-copy every
+ * vertex and triangle on every frame. Call this when the geometry changes, then
+ * pass the result to renderPreview instead of `parts`.
+ */
+export function prepareScene(parts) {
+  const meshes = parts.map((p) => (p.mesh ? p : { color: "#cccccc", mesh: p }));
+  const all = mergeMeshes(meshes.map((m) => m.mesh));
+  const triColor = new Uint8Array(all.tris.length * 3);
+  let ti = 0;
+  for (const m of meshes) {
+    const [r, g, b] = hexRgb(m.color);
+    for (let i = 0; i < m.mesh.tris.length; i++, ti++) {
+      triColor[ti * 3] = r;
+      triColor[ti * 3 + 1] = g;
+      triColor[ti * 3 + 2] = b;
+    }
+  }
+  // Per-triangle unit normals and the model bounding box never change unless
+  // the geometry does, so compute them once here instead of every frame. The
+  // normal loop was a cross product plus a sqrt per triangle per frame — at
+  // 8 000 triangles that is real work for a value that cannot change.
+  const nrm = new Float32Array(all.tris.length * 3);
+  for (let ti = 0; ti < all.tris.length; ti++) {
+    const t = all.tris[ti];
+    const va = all.verts[t[0]], vb = all.verts[t[1]], vc = all.verts[t[2]];
+    const ux = vb[0] - va[0], uy = vb[1] - va[1], uz = vb[2] - va[2];
+    const vx = vc[0] - va[0], vy = vc[1] - va[1], vz = vc[2] - va[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    nrm[ti * 3] = nx / nl; nrm[ti * 3 + 1] = ny / nl; nrm[ti * 3 + 2] = nz / nl;
+  }
+  let lo0 = Infinity, lo1 = Infinity, lo2 = Infinity, hi0 = -Infinity, hi1 = -Infinity, hi2 = -Infinity;
+  for (const v of all.verts) {
+    if (v[0] < lo0) lo0 = v[0]; if (v[0] > hi0) hi0 = v[0];
+    if (v[1] < lo1) lo1 = v[1]; if (v[1] > hi1) hi1 = v[1];
+    if (v[2] < lo2) lo2 = v[2]; if (v[2] > hi2) hi2 = v[2];
+  }
+  return {
+    verts: all.verts, tris: all.tris, triColor, normals: nrm, count: all.tris.length,
+    bounds: { lo0, lo1, lo2, hi0, hi1, hi2 },
+  };
+}
+
+/* scratch buffers, reused across frames (the renderer is called every frame) */
+const scratch = { W: 0, H: 0, rgb: null, zbuf: null, P: null, img: null };
+
+/**
+ * Draw the scene with a z-buffered rasteriser.
+ * `scene` is the output of prepareScene (or a plain [{name, color, mesh}] list,
+ * which is flattened here — fine for one-off renders).
+ */
+export function renderPreview(ctx, scene, opts = {}) {
+  const {
+    width = ctx.canvas.width,
+    height = ctx.canvas.height,
+    azimuth = -90,
+    elevation = 25,
+    bg = "#0f1116",
+    zoom = 1,
+    supersample = 1,
+    shadow = 0.45,
+    cull = true,
+  } = opts;
+
+  const sc = scene && scene.tris ? scene : prepareScene(scene || []);
+  if (!sc.tris.length) {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  const ss = Math.min(3, Math.max(1, supersample));
+  const W = Math.max(1, Math.round(width * ss));
+  const H = Math.max(1, Math.round(height * ss));
+
+  // ---- fit (bounds are cached by prepareScene)
+  let b = sc.bounds;
+  if (!b) {
+    let a0 = Infinity, a1 = Infinity, a2 = Infinity, d0 = -Infinity, d1 = -Infinity, d2 = -Infinity;
+    for (const v of sc.verts) {
+      if (v[0] < a0) a0 = v[0]; if (v[0] > d0) d0 = v[0];
+      if (v[1] < a1) a1 = v[1]; if (v[1] > d1) d1 = v[1];
+      if (v[2] < a2) a2 = v[2]; if (v[2] > d2) d2 = v[2];
+    }
+    b = { lo0: a0, lo1: a1, lo2: a2, hi0: d0, hi1: d1, hi2: d2 };
+  }
+  const c0 = (b.lo0 + b.hi0) / 2, c1 = (b.lo1 + b.hi1) / 2, c2 = (b.lo2 + b.hi2) / 2;
+
+  // ---- camera basis (rows: screen X, screen Y up, depth toward the camera)
+  const az = (azimuth * Math.PI) / 180;
+  const el = (Math.min(89.9, Math.max(-89.9, elevation)) * Math.PI) / 180;
+  const ca = Math.cos(az), sa = Math.sin(az);
+  const ce = Math.cos(el), se = Math.sin(el);
+  const right = [ca, sa, 0];
+  const up = [-se * sa, se * ca, ce];
+  const fwd = [sa * ce, -ca * ce, se];
+
+  // ---- project
+  const nv = sc.verts.length;
+  if (!scratch.P || scratch.P.length < nv * 3) scratch.P = new Float32Array(nv * 3);
+  const P = scratch.P;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < nv; i++) {
+    const v = sc.verts[i];
+    const x = v[0] - c0, y = v[1] - c1, z = v[2] - c2;
+    const px = right[0] * x + right[1] * y + right[2] * z;
+    const py = up[0] * x + up[1] * y + up[2] * z;
+    const pz = fwd[0] * x + fwd[1] * y + fwd[2] * z;
+    P[i * 3] = px; P[i * 3 + 1] = py; P[i * 3 + 2] = pz;
+    if (px < x0) x0 = px; if (px > x1) x1 = px;
+    if (py < y0) y0 = py; if (py > y1) y1 = py;
+  }
+  const spanX = Math.max(x1 - x0, 1e-6), spanY = Math.max(y1 - y0, 1e-6);
+  const fit = 0.9 * Math.min(W / spanX, H / spanY) * zoom;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const ox = W / 2, oy = H / 2;
+
+  // ---- buffers
+  // Reuse them across frames. At 1794x1347 these two are 7.2 MB and 9.7 MB, so
+  // allocating per frame handed the collector ~17 MB of garbage on every orbit
+  // step — that alone showed up as a 90 ms frame.
+  const bufKey = W + "x" + H;
+  if (!ctx.__kgBufs || ctx.__kgBufKey !== bufKey) {
+    ctx.__kgBufs = { zbuf: new Float32Array(W * H) };
+    ctx.__kgBufKey = bufKey;
+  }
+  const { zbuf } = ctx.__kgBufs;
+  // RGBA throughout. When there is no supersampling the raster target IS the
+  // ImageData that goes to the canvas, so the old third pass (reading `rgb`,
+  // writing `img.data` a byte at a time, ~2.4 M iterations) disappears.
+  const imgKey = W + "x" + H;
+  if (!ctx.__kgImg || ctx.__kgImgKey !== imgKey) {
+    ctx.__kgImg = new ImageData(W, H);
+    ctx.__kgImgKey = imgKey;
+  }
+  const rgb = ctx.__kgImg.data;
+  const [br, bgc, bb] = hexRgb(bg);
+  for (let i = 0, n = W * H; i < n; i++) {
+    const o = i * 4;
+    rgb[o] = br; rgb[o + 1] = bgc; rgb[o + 2] = bb; rgb[o + 3] = 255;
+  }
+  zbuf.fill(-Infinity);
+
+  const light = [-0.30, 0.42, 0.86];
+  const ln = Math.sqrt(light[0] * light[0] + light[1] * light[1] + light[2] * light[2]);
+  light[0] /= ln; light[1] /= ln; light[2] /= ln;
+
+  const verts = sc.verts, tris = sc.tris, tc = sc.triColor;
+  for (let ti = 0; ti < tris.length; ti++) {
+    const t = tris[ti];
+    const ia = t[0] * 3, ib = t[1] * 3, ic = t[2] * 3;
+    const ax = (P[ia] - mx) * fit + ox, ay = (my - P[ia + 1]) * fit + oy;
+    const bx = (P[ib] - mx) * fit + ox, by = (my - P[ib + 1]) * fit + oy;
+    const cx = (P[ic] - mx) * fit + ox, cy = (my - P[ic + 1]) * fit + oy;
+
+    const minx = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
+    const maxx = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx)));
+    const miny = Math.max(0, Math.floor(Math.min(ay, by, cy)));
+    const maxy = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
+    if (minx > maxx || miny > maxy) continue;
+
+    const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    if (area === 0) continue;
+    const inv = 1 / area;
+
+    // Edge functions e(p) = A*px + B*py + C. All three are >= 0 for a point
+    // inside the triangle only after normalising by the winding sign `sg`;
+    // forgetting that flips the coverage test for half of the triangles.
+    const A0 = (ay - by), B0 = (bx - ax), C0 = ax * by - bx * ay;
+    const A1 = (by - cy), B1 = (cx - bx), C1 = bx * cy - cx * by;
+    const A2 = (cy - ay), B2 = (ax - cx), C2 = cx * ay - ax * cy;
+    const sg = area > 0 ? 1 : -1;
+    // Barycentric weights are SHIFTED relative to the edge indices: e0 vanishes
+    // on the edge opposite `c`, so w_c = e0/|area|, w_a = e1/|area|,
+    // w_b = e2/|area|. Depth is a plane in screen space, so it can be evaluated
+    // incrementally — but only with the weights paired to the right vertices.
+    const za = P[ia + 2], zb = P[ib + 2], zc = P[ic + 2];
+    const absA = sg * area;                       // |area|
+    const dzdx = (sg * (za * A1 + zb * A2 + zc * A0)) / absA;
+    const dzdy = (sg * (za * B1 + zb * B2 + zc * B0)) / absA;
+    const px0 = minx + 0.5, py0 = miny + 0.5;
+    const z00 = (sg * (za * (A1 * px0 + B1 * py0 + C1)
+      + zb * (A2 * px0 + B2 * py0 + C2)
+      + zc * (A0 * px0 + B0 * py0 + C0))) / absA;
+
+    // flat shading from the precomputed world-space face normal
+    const nrm = sc.normals;
+    let nx, ny, nz;
+    if (nrm) { nx = nrm[ti * 3]; ny = nrm[ti * 3 + 1]; nz = nrm[ti * 3 + 2]; }
+    else {
+      const va = verts[t[0]], vb = verts[t[1]], vc = verts[t[2]];
+      const ux = vb[0] - va[0], uy = vb[1] - va[1], uz = vb[2] - va[2];
+      const vx = vc[0] - va[0], vy = vc[1] - va[1], vz = vc[2] - va[2];
+      nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx;
+      const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+    }
+    const sx = right[0] * nx + right[1] * ny + right[2] * nz;
+    const sy = up[0] * nx + up[1] * ny + up[2] * nz;
+    const sz = fwd[0] * nx + fwd[1] * ny + fwd[2] * nz;
+    // Back-face culling, in WORLD space. `fwd` points toward the camera and
+    // `n` is the mesh's outward normal, so a triangle with sz <= 0 faces away
+    // and can never win the depth test. Doing this on the projected area sign
+    // instead is a trap: screen Y is flipped here, which reverses the
+    // convention and culls the front faces.
+    if (cull && sz <= 0) continue;
+    const lam = Math.abs(sx * light[0] + sy * light[1] + sz * light[2]);
+    const sh = shadow + (1 - shadow) * lam;
+    const cr = tc[ti * 3] * sh, cg = tc[ti * 3 + 1] * sh, cb = tc[ti * 3 + 2] * sh;
+
+    // Scanline with per-row span clipping. Walking the whole bounding box and
+    // testing three edge functions per pixel wastes most of the work: a
+    // triangle covers about half its box, and slivers far less. Solving the
+    // three edge equations for the row gives the covered x-range directly.
+    const d0 = sg * A0, d1 = sg * A1, d2 = sg * A2;
+    const kmax = maxx - minx;
+    for (let y = miny; y <= maxy; y++) {
+      const py = y + 0.5;
+      // Edge values at the CENTRE of the leftmost pixel of the bounding box.
+      // Everything below works in pixel offsets `k` from there, so the three
+      // constraints stay in one coordinate system.
+      const b0 = sg * (A0 * px0 + B0 * py + C0);
+      const b1 = sg * (A1 * px0 + B1 * py + C1);
+      const b2 = sg * (A2 * px0 + B2 * py + C2);
+
+      // [kLo, kHi] = the run of pixels where all three edges are non-negative.
+      let kLo = 0, kHi = kmax;
+      if (d0 === 0) { if (b0 < 0) continue; }
+      else if (d0 > 0) { const k = Math.ceil(-b0 / d0); if (k > kLo) kLo = k; }
+      else { const k = Math.floor(-b0 / d0); if (k < kHi) kHi = k; }
+      if (d1 === 0) { if (b1 < 0) continue; }
+      else if (d1 > 0) { const k = Math.ceil(-b1 / d1); if (k > kLo) kLo = k; }
+      else { const k = Math.floor(-b1 / d1); if (k < kHi) kHi = k; }
+      if (d2 === 0) { if (b2 < 0) continue; }
+      else if (d2 > 0) { const k = Math.ceil(-b2 / d2); if (k > kLo) kLo = k; }
+      else { const k = Math.floor(-b2 / d2); if (k < kHi) kHi = k; }
+      if (kLo > kHi) continue;
+
+      // Inside that run the coverage test is guaranteed, so the loop does the
+      // depth test only.
+      let z = z00 + dzdy * (y - miny) + dzdx * kLo;
+      let idx = y * W + minx + kLo;
+      let o = idx * 4;
+      for (let k = kLo; k <= kHi; k++, idx++, o += 4, z += dzdx) {
+        if (z > zbuf[idx]) {
+          zbuf[idx] = z;
+          rgb[o] = cr; rgb[o + 1] = cg; rgb[o + 2] = cb; rgb[o + 3] = 255;
+        }
+      }
+    }
+  }
+
+  // ---- hand the raster to the canvas
+  if (ss === 1) {
+    ctx.putImageData(ctx.__kgImg, 0, 0);
+    return;
+  }
+  // Supersampled: box-filter down into a second, display-sized ImageData.
+  const cacheKey = width + "x" + height;
+  if (!ctx.__keygenImg || ctx.__keygenImgKey !== cacheKey) {
+    ctx.__keygenImg = ctx.createImageData(width, height);
+    ctx.__keygenImgKey = cacheKey;
+  }
+  const dimg = ctx.__keygenImg.data;
+  const n = ss * ss;
+  for (let y = 0; y < height; y++) {
+    const sy0 = y * ss;
+    for (let x = 0; x < width; x++) {
+      let r = 0, g = 0, b = 0;
+      const sx0 = x * ss;
+      for (let dy = 0; dy < ss; dy++) {
+        let o = ((sy0 + dy) * W + sx0) * 4;
+        for (let dx = 0; dx < ss; dx++, o += 4) {
+          r += rgb[o]; g += rgb[o + 1]; b += rgb[o + 2];
+        }
+      }
+      const o = (y * width + x) * 4;
+      dimg[o] = r / n; dimg[o + 1] = g / n; dimg[o + 2] = b / n; dimg[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(ctx.__keygenImg, 0, 0);
+}

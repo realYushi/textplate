@@ -1,0 +1,12 @@
+.venv/
+out/
+__pycache__/
+*.egg-info/
+
+# build output: `node web/build.mjs` regenerates this single-file app
+web/dist/
+
+# slicer/test artefacts that land in the working directory
+result.json
+
+.DS_Store

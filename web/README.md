@@ -1,0 +1,178 @@
+# keygen web
+
+A one-file, offline keychain designer that runs in the browser. No install, no
+server, no network: everything (OpenType shaping, 2D booleans, meshing, 3MF
+packing, preview renderer, fonts) is vendored and inlined.
+
+## Open it
+
+```bash
+open dist/keygen.html            # macOS
+xdg-open dist/keygen.html        # Linux
+start dist\keygen.html           # Windows
+```
+
+`dist/keygen.html` (~1.75 MB) is the whole app. Double-clicking works; there is
+nothing to start and nothing to install. It also runs from a USB stick.
+
+This is the recommended way to use keygen — it is the fastest of the three
+front-ends (the Python GUI and CLI in `../keygen` do the same job with a more
+forgiving kernel, and are useful for batch runs).
+
+## Emoji
+
+Type or paste any emoji — the palette under the text box inserts one at the
+caret, and the OS emoji picker works too. All **3781 fully-qualified sequences**
+in Unicode 16.0 render (verified against `emoji-test.txt`): ZWJ families, flags,
+keycaps, skin tones and hair variants all resolve to the single glyph the font
+intends, so `👨‍👩‍👧` is one shape rather than five people in a row.
+
+Three things had to be true for that:
+
+- **Ligatures applied by hand.** Noto Emoji encodes every sequence as an
+  ordinary GSUB ligature, but opentype.js only registers features inside `arab`
+  and `latn` word contexts, so emoji text never enters one and nothing gets
+  substituted. `applyLigatures()` in `core.js` drives the type-4 lookup tables
+  directly (longest match wins, up to 6 passes).
+- **Non-zero fill rule.** Emoji outlines are built from *overlapping* strokes;
+  even-odd winding punches those overlaps out as holes and `🎂` renders as an
+  empty outline (measured 122 mm² instead of 346 mm²). TrueType specifies
+  non-zero anyway — `evenOdd()` is a misnomer for what it does.
+- **Nested islands kept.** A solid inside a hole is its own region; the smiley's
+  eyes and mouth live inside the ring of the face outline. Dropping them
+  silently erased every such detail, and that bug was latent for text too.
+
+Noto Emoji is a **line-art** font, not colour: strokes are thin, so small emoji
+can go below what a 0.4 mm nozzle prints. The app's thin-feature probe covers
+this — `❤️` at 5 mm warns at 0.31 mm, at 12 mm it is comfortably 0.74 mm. Size
+emoji at 12 mm or more when the details matter.
+
+The font is stored deflated (`data:font/ttf;deflate;base64,`) and inflated on
+first use, which keeps it at 0.78 MB of the bundle instead of 2.6 MB.
+
+Icons use the same font, so the same caveat applies — measured stroke width at
+an 11 mm icon: `🐻` 4.63 mm, `🦄` 3.21 mm, `👑` 2.55 mm, `🎂` 2.23 mm (solid);
+`🐱` 1.19, `🍀` 0.92, `🎁` 0.86, `🚀` 1.84, `🎉` 0.69, `✳️` 0.66, `⚡` 0.63,
+`❤️` 0.62, `🌸` 0.62, `🌙` 0.59, `🌈` 0.57, `⭐` 0.44 mm (line work). The icon
+presets are ordered bold-first for this reason, and the app warns when the
+chosen icon's thinnest stroke drops under 0.45 mm.
+
+## Theme
+
+Light and dark, switchable from the moon/sun button in the sidebar header or
+with <kbd>T</kbd> (ignored while you are typing in a field). The choice is
+remembered; with no choice yet the app follows your OS setting and keeps
+following it if you change it.
+
+All colours are CSS variables in one `:root` / `[data-theme="light"]` block, so
+the two themes cannot drift apart. The 3D stage is painted by the rasteriser
+rather than by CSS, so it reads its background (`--stage`) and ambient level
+(`--shadow`) from the same tokens — the light theme is deliberately given a
+slightly higher ambient so the underside of the plate does not go flat.
+
+## Features
+
+- **Text** — up to N lines, per-line size, tracking, line gap, left/center/right
+  alignment, uppercase, and arched text (curve slider, ±150°).
+- **Fonts** — 7 bundled (DynaPuff, Luckiest Guy, Titan One, Fredoka, Chewy,
+  Righteous, Bubblegum Sans) plus any `.ttf`/`.otf` you drop on the window.
+- **Icons** — 15 procedural shapes (heart, star, sparkle, crown, flower, sun,
+  moon, crescent+star, circle, paw, smile, bear, gift, note, lightning), placed
+  left / right / above / below the text.
+- **Build modes**
+  - *Raised* — colour plate with the text standing proud (2 filaments).
+  - *Engraved* — text cut into the plate; optional flush inlay in a second colour.
+  - *No plate* — just the text outline as a solid.
+- **Icons are emoji** — a 16-tile palette of bold presets, or type *any* emoji
+  into the box next to it. There is no separate icon artwork to maintain: the
+  tile preview and the printed shape come from the same placed outline, so they
+  cannot disagree, and anything in the font is usable as an icon.
+- **Keyring tab** — paddle, slot or round lug, on the left / right / top, with
+  hole diameter and wall thickness.
+- **Magnet pockets** — 1–6 blind pockets on the underside (real holes in the
+  bottom slab, so the model stays manifold).
+- **Live 3D preview** — drag to orbit, scroll to zoom, turntable + `iso` /
+  `top` / `front` presets, double-click to reset. The plate outline is smoothed
+  so the text and icon read as one silhouette. Colour legend bottom-right,
+  warnings top-left.
+
+## Export
+
+| Button | File | Notes |
+| --- | --- | --- |
+| 3MF | `*.3mf` | one object per colour + `Metadata/model_settings.config` (Bambu/Orca) |
+| STL | `*.stl` | all parts merged, binary STL, millimetres |
+| OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
+
+Bambu Studio and Orca Slicer open the 3MF with the colours already assigned;
+select all objects and let the slicer union the overlap (parts interpenetrate by
+0.15 mm on purpose).
+
+## Develop
+
+```bash
+python3 -m http.server 8777     # then open http://localhost:8777/index.html
+node _test.mjs                  # build 18 variants, assert watertight meshes
+node build.mjs                  # regenerate dist/keygen.html
+```
+
+`_test.mjs` is the real safety net: it asserts, per part, that the mesh is
+watertight (every edge used exactly twice), consistently wound (signed volume
+> 0), and that the 3MF carries one filament per distinct colour. A change to
+`extrudePart`/`groupRings`/`weldContours` that breaks manifoldness shows up
+there immediately.
+
+`index.html` + `app.js` + `core.js` + `libs/` + `fonts/` is the unbundled app.
+`build.mjs` inlines all of it into `dist/keygen.html`.
+
+### Source map
+
+| File | Contents |
+| --- | --- |
+| `core.js` | Clipper bridge, text + emoji shaping, `simplifyPolys`, `weldContours`, `makeIcon` (emoji → outline), `buildModel`, `extrudePart`, STL/OBJ/3MF writers, `prepareScene` + canvas preview renderer |
+| `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads, font drag-and-drop |
+| `build.mjs` | bundler (inlines libs, fonts as data URLs, rewrites `import`) |
+| `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2 |
+| `fonts/` | the bundled TTFs |
+
+### Pipeline
+
+```
+text + config
+  → opentype.js glyph paths (contours, kerning, multi-line, arc bend)
+  → Clipper even-odd fill  → text polygons
+  → union with icon        → relief
+  → Clipper offset         → plate (closing → smooth silhouette)
+  → union keyring ear, subtract hole, drill magnet pockets
+  → earcut caps + quad walls per ring → welded mesh per colour
+  → binary STL / OBJ+MTL / 3MF(zip)
+```
+
+## Why it stays fast
+
+Two independent costs dominate a naive implementation, and both are handled:
+
+* **Geometry.** Flattened TrueType outlines arrive with ~10 segments per curve.
+  Clipper offsets are superlinear in vertex count, so `simplifyPolys()` runs
+  Douglas–Peucker (0.03 mm tolerances while dragging, 0.008 mm for an export)
+  before any boolean work: the default design went 168 → 31 ms.
+  Offsets also use `arcTolerance = 0.018 mm` instead of the effectively-zero
+  default that tripled the vertex count on every round join.
+* **Rendering.** The preview is a software rasteriser, so it is fill-rate bound.
+  The scene is flattened once per build (`prepareScene`), the `ImageData` is
+  reused, only dirty frames paint, and during a drag the backing store drops to
+  0.62× and repaints at full resolution 250 ms after the last movement.
+  Measured: 19.8 ms/frame at 1152×724 / 12k triangles, ~55 fps while orbiting.
+
+The rebuild scheduler is a *throttle* with one trailing build — not a debounce,
+which would give no live feedback during a drag — and its interval is scaled by
+the measured build time so the main thread always gets idle time back.
+
+## Printing notes
+
+- Nozzle 0.4 mm: keep the thinnest stroke ≥ 0.4 mm. The app warns below 0.45 mm;
+  raise the text size or pick a chunkier font. Emoji are line-art and hit this
+  limit sooner than text: `❤️` measures 0.49 mm at 8 mm but only 0.31 mm at 5 mm.
+- Raised text: 0.6–1.0 mm of relief is plenty. Engraved: keep ≥ 0.4 mm of floor.
+- Lay it flat on the plate; no supports are needed in any mode.
+- Magnet pockets are drilled from the underside, so print, then glue magnets in.

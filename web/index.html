@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keygen — 3D keychain maker</title>
+<meta name="description" content="Offline, in-browser generator for multi-colour 3D-printable name keychains.">
+<style>
+  /* Every themed colour is a token here; components below never hardcode one,
+     so a theme is a pure variable swap (no duplicated rules, no drift). */
+  :root, [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0a0c10;
+    --panel: #12151c;
+    --panel2: #1a1e27;
+    --panel3: #222834;
+    --line: #262c38;
+    --line2: #333b4a;
+    --fg: #e9edf5;
+    --dim: #8794a9;
+    --dim2: #75829a;   /* 4.7:1 on the panel — dim2 carries real text (.note, .stat) */
+    --accent: #4f9dff;
+    --accentfg: #05121f;
+    --ok: #4ade80;
+    --warnfg: #f3d9a5;
+    --warnbg: #2a2114;
+    --warnline: #5c4a22;
+    --hover: #191d26;
+    --thumb: #2b3340;
+    --thumb2: #3a4453;
+    --glass: rgba(0, 0, 0, 0.55);
+    --dropbg: rgba(0, 0, 0, 0.7);
+    --iconon: #16283d;
+    --stage: #0f1116;   /* painted by the canvas renderer, not by CSS */
+    --shadow: 0.45;     /* ambient level handed to the rasteriser */
+  }
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #eef1f6;
+    --panel: #ffffff;
+    --panel2: #f7f8fb;
+    --panel3: #eceff5;
+    --line: #e0e4ec;
+    --line2: #c4ccd9;
+    --fg: #171a20;
+    --dim: #4e5666;
+    --dim2: #626b7a;   /* >= 4.5:1 on the panel — dim2 carries real text (.note, .stat) */
+    --accent: #2f6fe4;
+    --accentfg: #ffffff;
+    --ok: #1f9d55;
+    --warnfg: #7a5713;
+    --warnbg: #fdf6e6;
+    --warnline: #ecd9a8;
+    --hover: #eef1f7;
+    --thumb: #ccd3de;
+    --thumb2: #b6bfcd;
+    --glass: rgba(255, 255, 255, 0.78);
+    --dropbg: rgba(240, 243, 248, 0.86);
+    --iconon: #e3ecfd;
+    --stage: #e7ebf2;
+    --shadow: 0.56;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--fg);
+    font: 13px/1.45 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app { display: grid; grid-template-columns: 316px 1fr; height: 100%; }
+
+  /* ---------------- sidebar ---------------- */
+  .side {
+    background: var(--panel); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 9px;
+    padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
+  }
+  .brand b { font-size: 14.5px; letter-spacing: .2px; }
+  .brand > div { flex: 1; min-width: 0; }
+  button.theme {
+    display: grid; place-items: center; flex: none;
+    width: 28px; height: 28px; padding: 0; border-radius: 8px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--dim);
+    cursor: pointer; transition: color .12s, border-color .12s, background .12s;
+  }
+  button.theme:hover { color: var(--fg); border-color: var(--line2); background: var(--panel3); }
+  button.theme svg { width: 15px; height: 15px; display: block; }
+  button.theme svg path, button.theme svg circle { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+  .brand span { color: var(--dim2); font-size: 11px; }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 10px var(--accent); flex: none;
+  }
+  .tabs { display: flex; gap: 2px; padding: 7px 9px 0; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    flex: 1; background: transparent; border: 0; border-bottom: 2px solid transparent;
+    color: var(--dim); padding: 8px 4px 7px; cursor: pointer; font: inherit;
+    font-size: 12px; font-weight: 600; border-radius: 6px 6px 0 0; margin-bottom: -1px;
+  }
+  .tabs button:hover { color: var(--fg); background: var(--hover); }
+  .tabs button.on { color: var(--fg); border-bottom-color: var(--accent); background: var(--panel2); }
+
+  .scroll { overflow-y: auto; overscroll-behavior: contain; padding: 13px 14px 22px; flex: 1; min-height: 0; }
+  .scroll::-webkit-scrollbar { width: 10px; }
+  .scroll::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 9px; border: 2px solid var(--panel); }
+  .scroll::-webkit-scrollbar-thumb:hover { background: var(--thumb2); }
+  .page { display: none; animation: fade .12s ease-out; }
+  .page.on { display: block; }
+  @keyframes fade { from { opacity: .5; transform: translateY(-2px); } }
+
+  label.row { display: block; margin: 0 0 12px; }
+  label.row > span {
+    display: flex; justify-content: space-between; align-items: baseline;
+    color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px; margin-bottom: 5px;
+  }
+  label.row > span em { font-style: normal; color: var(--fg); text-transform: none; letter-spacing: 0;
+    font-variant-numeric: tabular-nums; font-size: 11.5px; }
+
+  input[type=text], input[type=number], select, textarea {
+    width: 100%; background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: inherit; outline: none;
+    transition: border-color .12s;
+  }
+  textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  select { cursor: pointer; }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 18px; cursor: pointer; }
+  input[type=color] {
+    width: 100%; height: 32px; padding: 0; border: 1px solid var(--line2);
+    border-radius: 8px; background: none; cursor: pointer;
+  }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 3px; }
+  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel2); }
+  .seg button {
+    flex: 1; background: transparent; border: 0; color: var(--dim); padding: 7px 3px;
+    cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+    border-right: 1px solid var(--line); transition: background .12s, color .12s;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { color: var(--fg); }
+  .seg button.on { background: var(--accent); color: var(--accentfg); }
+
+  .chk { display: flex; align-items: center; gap: 8px; margin: 0 0 11px; color: var(--dim); cursor: pointer; user-select: none; }
+  .chk input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+  .chk.on { color: var(--fg); }
+
+  .colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  .colors label { text-align: center; color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .45px; }
+  .colors span { display: block; margin-top: 4px; }
+
+  /* ---------------- icon picker ---------------- */
+  .iconpick {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 12px;
+  }
+  .iconbtn {
+    aspect-ratio: 1; display: grid; place-items: center; padding: 7px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    cursor: pointer; color: var(--dim2); transition: border-color .12s, background .12s;
+  }
+  .iconbtn:hover { border-color: var(--line2); background: var(--panel3); color: var(--dim); }
+  .iconbtn.on { border-color: var(--accent); background: var(--iconon); color: var(--accent); }
+  .iconbtn svg { width: 100%; height: 100%; display: block; }
+  .iconbtn svg path { fill: currentColor; }
+  .iconbtn[data-v="none"] { font-size: 15px; font-weight: 600; }
+
+  .emojipick { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  .emojipick button {
+    aspect-ratio: 1; display: grid; place-items: center; padding: 0;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
+    font-size: 16px; line-height: 1; cursor: pointer; transition: border-color .12s, background .12s;
+  }
+  .emojipick button:hover { border-color: var(--accent); background: var(--panel3); }
+  .emojipick button:active { transform: scale(.92); }
+  .emojihead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .emojihead > span {
+    color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px;
+  }
+  button.mini {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px;
+    background: var(--panel2); color: var(--dim); border: 1px solid var(--line); border-radius: 6px;
+    font: inherit; font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px; cursor: pointer;
+    transition: color .12s, border-color .12s, background .12s;
+  }
+  button.mini:hover { color: var(--fg); border-color: var(--accent); background: var(--panel3); }
+  button.mini:active { transform: scale(.96); }
+  button.mini svg { width: 11px; height: 11px; display: block; }
+  button.mini svg path { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  /* a random pick flashes once so the eye can find what appeared */
+  @keyframes popemoji {
+    from { background: var(--iconon); border-color: var(--accent); color: var(--accent); }
+    to { }
+  }
+  button.mini.picked { animation: popemoji .45s ease-out; }
+
+  .divider { border: 0; border-top: 1px solid var(--line); margin: 4px 0 13px; }
+  .note { color: var(--dim2); font-size: 11.5px; margin: -5px 0 12px; line-height: 1.4; }
+
+  /* A control that has no effect in the current mode. Fading is done with a
+     class (per-theme value) instead of an inline opacity, because 0.35 that
+     reads as "disabled" on near-black renders as "invisible" on near-white. */
+  .off { --offop: .35; opacity: var(--offop); pointer-events: none; }
+  [data-theme="light"] .off { --offop: .5; }
+
+  /* ---------------- stage ---------------- */
+  .stage { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+  .bar {
+    display: flex; align-items: center; gap: 7px; padding: 8px 12px;
+    border-bottom: 1px solid var(--line); background: var(--panel); min-height: 46px;
+  }
+  .stat { color: var(--dim2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+          overflow: hidden; text-overflow: ellipsis; }
+  .stat b { color: var(--fg); font-weight: 600; }
+  .stat i { font-style: normal; color: var(--dim2); padding: 0 6px; }
+  .spacer { flex: 1; min-width: 8px; }
+
+  button.btn {
+    background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 11px; cursor: pointer; font: inherit; font-weight: 600;
+    white-space: nowrap; transition: background .12s, border-color .12s;
+  }
+  button.btn:hover { border-color: var(--line2); background: var(--panel3); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentfg); }
+  button.btn.primary:hover { filter: brightness(1.07); }
+  button.btn:disabled { opacity: .55; cursor: progress; }
+  .vbtns { display: flex; gap: 3px; background: var(--panel2); border: 1px solid var(--line);
+           border-radius: 8px; padding: 2px; }
+  .vbtns button {
+    background: none; border: 0; color: var(--dim); padding: 5px 8px; border-radius: 6px;
+    cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+  }
+  .vbtns button:hover { color: var(--fg); background: var(--panel3); }
+
+  .viewwrap { flex: 1; min-height: 0; position: relative; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas.drag { cursor: grabbing; }
+  canvas.busy { cursor: progress; }
+  .hint {
+    position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%);
+    color: var(--dim); font-size: 11.5px; background: var(--glass); padding: 5px 12px; border-radius: 20px;
+    backdrop-filter: blur(8px); pointer-events: none; transition: opacity .4s;
+    border: 1px solid var(--line);
+    white-space: nowrap;   /* never wrap into the legend */
+  }
+  .hint.gone { opacity: 0; }
+  .warnbox {
+    position: absolute; left: 14px; top: 14px; max-width: 340px;
+    background: var(--warnbg); border: 1px solid var(--warnline); color: var(--warnfg);
+    padding: 9px 12px; border-radius: 10px; font-size: 12px; display: none;
+  }
+  .warnbox div { padding: 2px 0; }
+  .legend {
+    position: absolute; right: 14px; bottom: 14px; display: flex; gap: 10px;
+    background: var(--glass); backdrop-filter: blur(8px); padding: 7px 11px; border-radius: 9px;
+    border: 1px solid var(--line); font-size: 11.5px; color: var(--dim); pointer-events: none;
+  }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .legend i { width: 9px; height: 9px; border-radius: 3px; display: block; }
+
+  .drop {
+    position: fixed; inset: 0; background: var(--dropbg); display: none; align-items: center;
+    justify-content: center; color: var(--fg); font-size: 15px; z-index: 20;
+    border: 2px dashed var(--accent);
+  }
+  .drop.on { display: flex; }
+  /* Narrow: the hint and the legend would collide, and the status text has no
+     room for its middle segment. Drop both, keep the numbers. */
+  @media (max-width: 1180px) {
+    .hint { display: none; }
+    .stat i:nth-of-type(n+2), .stat .tris { display: none; }
+  }
+  @media (max-width: 880px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 46vh 54vh; }
+    .side { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+  @media (max-width: 720px) {
+    .legend { display: none; }
+    .vbtns { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <span class="dot"></span>
+      <div><b>keygen</b> <span>· offline keychain maker</span></div>
+      <button id="btnTheme" class="theme" title="Light / dark (T)" aria-label="Toggle theme"></button>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button class="on" data-page="text">Text</button>
+      <button data-page="style">Style</button>
+      <button data-page="ring">Ring</button>
+    </div>
+
+    <div class="scroll">
+      <!-- ---------------- text ---------------- -->
+      <div class="page on" id="page-text">
+        <label class="row"><span>Text <em>↵ new line · ⌘↵ apply</em></span>
+          <textarea id="text" spellcheck="false" rows="2">Happy</textarea>
+        </label>
+
+        <label class="row"><span>Font</span>
+          <select id="font">
+            <option value="DynaPuff">DynaPuff</option>
+            <option value="LuckiestGuy">Luckiest Guy</option>
+            <option value="TitanOne">Titan One</option>
+            <option value="Fredoka">Fredoka</option>
+            <option value="Chewy">Chewy</option>
+            <option value="Righteous">Righteous</option>
+            <option value="BubblegumSans">Bubblegum Sans</option>
+            <option value="NotoEmoji">Emoji only</option>
+          </select>
+        </label>
+        <label class="row"><span>Own font file <em>.ttf / .otf</em></span>
+          <input type="file" id="fontfile" accept=".ttf,.otf"
+                 style="font-size:11px;color:var(--dim);padding:5px 7px">
+        </label>
+
+        <label class="row"><span>Size <em id="sizeLine1v"></em></span>
+          <input type="range" id="sizeLine1" min="3" max="26" step="0.25" value="8">
+        </label>
+        <label class="chk" id="sizeAutowrap"><input type="checkbox" id="sizeAuto" checked> Auto-size every line</label>
+        <label class="row" id="size2row"><span>Size, line 2+ <em id="sizeLine2v"></em></span>
+          <input type="range" id="sizeLine2" min="3" max="26" step="0.25" value="6">
+        </label>
+
+        <div class="row2">
+          <label class="row"><span>Line gap <em id="lineGapv"></em></span>
+            <input type="range" id="lineGap" min="0" max="4" step="0.1" value="1">
+          </label>
+          <label class="row"><span>Tracking <em id="letterSpacingv"></em></span>
+            <input type="range" id="letterSpacing" min="-1.5" max="4" step="0.05" value="0">
+          </label>
+        </div>
+
+        <label class="row"><span>Curve <em id="curveDegv"></em></span>
+          <input type="range" id="curveDeg" min="-150" max="150" step="5" value="0">
+        </label>
+
+        <label class="row"><span>Align</span>
+          <div class="seg" id="align">
+            <button data-v="left">Left</button>
+            <button class="on" data-v="center">Center</button>
+            <button data-v="right">Right</button>
+          </div>
+        </label>
+        <label class="chk" id="uppercasewrap"><input type="checkbox" id="uppercase"> UPPERCASE</label>
+
+        <div class="row emojihead">
+          <span>Emoji</span>
+          <button class="mini" id="btnRandom" type="button" title="Insert a random emoji (R)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5h3.5V7M20.5 3.5 15 9"/><path d="M17 20.5h3.5V17M20.5 20.5 15 15"/><path d="M3.5 12a8.5 8.5 0 0 1 8.5-8.5"/><path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5"/></svg>
+            random
+          </button>
+        </div>
+        <label class="row" style="margin-top:-6px">
+          <div class="emojipick" id="emojipick"></div>
+        </label>
+
+        <hr class="divider">
+        <label class="row"><span>Icon <em id="iconhint">any emoji</em></span>
+          <div class="iconpick" id="iconpick"></div>
+          <input type="text" id="iconcustom" placeholder="or type any emoji…"
+                 maxlength="16" spellcheck="false"
+                 style="margin-top:6px;font-size:13px">
+        </label>
+        <div id="iconopts">
+          <div class="row2">
+            <label class="row"><span>Icon size <em id="iconSizev"></em></span>
+              <input type="range" id="iconSize" min="4" max="30" step="0.5" value="11">
+            </label>
+            <label class="row"><span>Icon side</span>
+              <select id="iconSide">
+                <option value="left" selected>left</option>
+                <option value="right">right</option>
+                <option value="top">above</option>
+                <option value="bottom">below</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------------- style ---------------- -->
+      <div class="page" id="page-style">
+        <label class="row"><span>Build</span>
+          <div class="seg" id="mode">
+            <button data-v="raised" class="on">Raised</button>
+            <button data-v="engraved">Engraved</button>
+            <button data-v="floating">No plate</button>
+          </div>
+        </label>
+        <p class="note" id="modehint"></p>
+
+        <label class="row"><span>Margin <em id="outlinev"></em></span>
+          <input type="range" id="outline" min="0.6" max="8" step="0.1" value="2">
+        </label>
+        <div class="row2">
+          <label class="row"><span>Plate height <em id="baseHeightv"></em></span>
+            <input type="range" id="baseHeight" min="1" max="8" step="0.1" value="3">
+          </label>
+          <label class="row" id="raiseRow"><span>Relief height <em id="raiseHeightv"></em></span>
+            <input type="range" id="raiseHeight" min="0.4" max="4" step="0.1" value="0.8">
+          </label>
+        </div>
+        <label class="chk" id="inlaywrap"><input type="checkbox" id="inlay"> Inlay colour in the engraving</label>
+        <label class="row"><span>Max width <em id="maxWidthv"></em></span>
+          <input type="range" id="maxWidth" min="0" max="160" step="2" value="0">
+        </label>
+
+        <hr class="divider">
+        <label class="row"><span>Colours</span>
+          <div class="colors">
+            <label>plate<span><input type="color" id="baseColor" value="#D6202A"></span></label>
+            <label>text<span><input type="color" id="textColor" value="#FFFFFF"></span></label>
+            <label>icon<span><input type="color" id="iconColor" value="#FFC0CB"></span></label>
+          </div>
+        </label>
+      </div>
+
+      <!-- ---------------- ring ---------------- -->
+      <div class="page" id="page-ring">
+        <label class="chk on" id="ringwrap"><input type="checkbox" id="ring" checked> Keyring tab</label>
+        <div class="row2">
+          <label class="row"><span>Style</span>
+            <select id="ringStyle">
+              <option value="tab" selected>paddle</option>
+              <option value="slot">slot</option>
+              <option value="hole">round lug</option>
+            </select>
+          </label>
+          <label class="row"><span>Side</span>
+            <select id="ringSide">
+              <option value="left" selected>left</option>
+              <option value="right">right</option>
+              <option value="top">top</option>
+            </select>
+          </label>
+        </div>
+        <div class="row2">
+          <label class="row"><span>Hole Ø <em id="ringHolev"></em></span>
+            <input type="range" id="ringHole" min="2" max="10" step="0.25" value="4">
+          </label>
+          <label class="row"><span>Wall <em id="ringWallv"></em></span>
+            <input type="range" id="ringWall" min="1" max="6" step="0.25" value="2.4">
+          </label>
+        </div>
+
+        <hr class="divider">
+        <label class="chk" id="magnetwrap"><input type="checkbox" id="magnet"> Magnet pockets (underside)</label>
+        <p class="note">Blind holes, so the part stays watertight — glue in Ø6×2 magnets.</p>
+        <div class="row2">
+          <label class="row"><span>Magnet Ø <em id="magnetDiameterv"></em></span>
+            <input type="range" id="magnetDiameter" min="3" max="12" step="0.5" value="6">
+          </label>
+          <label class="row"><span>Depth <em id="magnetDepthv"></em></span>
+            <input type="range" id="magnetDepth" min="0.6" max="4" step="0.1" value="2">
+          </label>
+        </div>
+        <div class="row2">
+          <label class="row"><span>Count</span>
+            <input type="number" id="magnetCount" min="1" max="6" step="1" value="1">
+          </label>
+          <label class="row"><span>Spacing <em id="magnetSpacingv"></em></span>
+            <input type="range" id="magnetSpacing" min="6" max="60" step="1" value="20">
+          </label>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div class="bar">
+      <div class="stat" id="stat">loading…</div>
+      <div class="spacer"></div>
+      <div class="vbtns">
+        <button id="btnIso" title="Reset the view">iso</button>
+        <button id="btnTop" title="Look straight down">top</button>
+        <button id="btnFront" title="Look from the front">front</button>
+        <button id="btnSpin" title="Turntable">spin</button>
+      </div>
+      <button class="btn" id="btn3mf" title="3MF with per-part filaments">3MF</button>
+      <button class="btn" id="btnStl">STL</button>
+      <button class="btn" id="btnObj">OBJ</button>
+      <button class="btn primary" id="btnAll">Download all</button>
+    </div>
+    <div class="viewwrap">
+      <canvas id="cv"></canvas>
+      <div class="warnbox" id="warnbox"></div>
+      <div class="legend" id="legend"></div>
+      <div class="hint" id="hint">drag to rotate · scroll to zoom · double-click to reset</div>
+    </div>
+  </main>
+</div>
+<div class="drop" id="drop">drop a .ttf / .otf to use it</div>
+
+<!-- vendored, no network needed -->
+<script src="libs/clipper.js"></script>
+<script src="libs/opentype.min.js"></script>
+<script src="libs/earcut.min.js"></script>
+<script src="libs/fflate.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

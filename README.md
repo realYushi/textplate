@@ -1,0 +1,179 @@
+# keygen — 3D-printable name keychains, offline
+
+A self-contained reimplementation of the MakerWorld *KeyChain 2026* parametric
+keychain maker. No browser, no OpenSCAD, no network: text in, printable
+**multi-colour 3MF** (or STL/OBJ) out.
+
+```
+pip install numpy shapely freetype-py
+python -m keygen gui                                     # interactive
+python -m keygen make --text 'Happy\nBirthday' -o out    # one design
+python -m keygen batch names.txt -o out --icon heart     # one per line
+```
+
+**Browser version (recommended for interactive use):** `web/dist/keygen.html` is
+a single self-contained file — double-click it, no install, no server, no
+network. It is the same pipeline re-implemented in JavaScript (Clipper for the
+2D booleans, earcut for caps, a hand-rolled software rasteriser for the
+preview), live-previews in 3D and exports multi-colour 3MF directly. See
+[`web/README.md`](web/README.md). Use the Python CLI for batch runs.
+
+Everything is generated procedurally: glyphs are flattened from the font with
+FreeType, merged with shapely, triangulated with constrained Delaunay, and
+extruded to watertight meshes. A tiny built-in rasteriser draws the previews, so
+there is no OpenGL/rendering dependency.
+
+---
+
+## Install
+
+```bash
+git clone …/keygen && cd keygen
+python3 -m venv .venv && .venv/bin/pip install numpy shapely freetype-py
+.venv/bin/python -m keygen make --text Hello -o out
+```
+
+Python 3.10+. `tkinter` ships with the standard macOS/Linux Python builds and is
+only needed for the GUI.
+
+---
+
+## CLI
+
+```
+keygen make    build one keychain
+keygen batch   one keychain per line of a text file
+keygen gui     live 2D preview + controls + 3D preview
+keygen fonts   list the font files keygen can use (--search)
+keygen icons   list the built-in icon shapes
+keygen inspect report size / volume / watertightness of an STL
+```
+
+Common flags (`make` and `batch` both accept every `Config` field):
+
+| flag | default | meaning |
+| --- | --- | --- |
+| `--text` | `Hello` | text; `\n` starts a new line |
+| `--font` | `Arial Black` | font name, file name or path (see `keygen fonts`) |
+| `--size-line1` | `7.5` | em size in mm (OpenSCAD `text(size=)` semantics) |
+| `--size-line2` | `5.0` | size of lines 2+ when `--no-size-auto` |
+| `--outline` | `2.0` | plate margin around the text (mm) |
+| `--base-height` | `3.0` | plate thickness (mm) |
+| `--raise-height` | `0.8` | relief height above the plate (mm) |
+| `--mode` | `raised` | `raised` / `engraved` / `floating` |
+| `--inlay` | off | engraved mode: add a flush coloured inlay part |
+| `--curve-deg` | `0` | bend the text along an arc |
+| `--letter-spacing` | `0` | extra tracking in mm |
+| `--line-gap` | `0` | extra gap between lines in mm |
+| `--align` | `center` | `left` / `center` / `right` |
+| `--uppercase` | off | force uppercase |
+| `--max-width` | `0` | shrink the design to fit this width (off) |
+| `--icon` | `none` | see `keygen icons` |
+| `--icon-side` | `left` | `left` / `right` / `top` / `bottom` |
+| `--icon-size` | `12` | icon size in mm |
+| `--ring` / `--no-ring` | on | keyring tab |
+| `--ring-style` | `tab` | `tab` / `slot` / `hole` |
+| `--ring-side` | `left` | `left` / `right` / `top` |
+| `--ring-hole` | `4.0` | hole diameter mm |
+| `--ring-wall` | `2.0` | material around the hole mm |
+| `--magnet` | off | drill magnet pockets in the underside |
+| `--magnet-diameter`, `--magnet-depth`, `--magnet-count`, `--magnet-spacing` | `6.0`, `2.0`, `1`, `20` | pocket geometry |
+| `--base-color`, `--text-color`, `--icon-color` | `#FF0000`, `#FFFFFF`, `#FFC0CB` | hex colours |
+| `-o/--out`, `-n/--name` | `./out`, `keychain` | output location |
+| `--config` | — | start from a saved JSON config |
+
+Every design also writes `<name>.json`, so `--config out/keychain.json` reproduces
+it (edit the JSON, then re-run).
+
+`make --json` prints the full result (info, warnings, files) as JSON for scripts.
+
+---
+
+## Modes
+
+**raised** (default) — coloured plate, text and icon stand `--raise-height` above
+it. Two filaments, no supports, nothing to align.
+
+**engraved** — text and icon are cut into a full-thickness top plate. With
+`--inlay` a separate part sits flush in the cavities, so the *first* layers of the
+cavity print in a second colour (a cheap way to get an inlay look with one AMS).
+
+**floating** — the text outline itself is the solid; no plate, no margins. Use it
+for delicate single-colour keychains.
+
+The keyring tab merges into the plate outline and travels with it. `tab` gives a
+paddle with a round hole, `slot` a rectangular window (fits flat split rings),
+`hole` a round lug.
+
+## Output
+
+| file | use |
+| --- | --- |
+| `<name>.3mf` | **use this** — one object per colour, Bambu Studio / Orca assign a filament to each |
+| `<name>.stl` | whole design as one mesh (single colour) |
+| `<name>_<part>.stl` | one file per colour, for slicers without multi-material 3MF |
+| `<name>.obj` | same geometry with material groups |
+| `<name>_preview.png` / `.svg` | picture / vector for docs |
+| `<name>.json` | the config that produced it |
+
+The 3MF stores one `<object>` per colour part with a mesh you can re-use; import
+it into Bambu Studio, accept the multi-object prompt, and pick filaments.
+
+---
+
+## How it works
+
+```
+text ──FreeType──► contours ──even-odd fill──► shapely polygons
+                                                   │
+        plate  = text ⊕ outline ⊕ keyring ear ◄────┤
+        relief = text (+ icon)                     │
+                                                   ▼
+                       constrained Delaunay ──► triangles ──► extrusion
+                                                   │
+                                            watertight meshes
+                                                   ▼
+                                     STL / OBJ / 3MF + PNG preview
+```
+
+* `keygen/text.py` — glyph flattening (`PX = 1024` px/em, 10 steps per curve),
+  kerning, multi-line stacking, text-on-arc.
+* `keygen/geom.py` — the CAD kernel: even-odd fill, `clean()`, Delaunay
+  triangulation with hole rejection, `extrude` / `extrude_with_blind_holes`,
+  writers.
+* `keygen/model.py` — `Config`, `build()`: plate, relief, ear, magnets,
+  fit-to-width, warnings.
+* `keygen/render3d.py` — z-buffered software rasteriser (no GL).
+
+Parts overlap by `OV = 0.15 mm` so slicers union them into one solid instead of
+complaining about coincident faces.
+
+Quality checks applied automatically (`warnings` in the JSON / CLI output):
+mesh watertightness, plate area, thinnest text stroke vs. a 0.4 mm nozzle,
+text height vs. layer height. `keygen inspect <file>.stl` re-checks an exported
+file independently.
+
+## Fonts
+
+Any TTF/OTF/TTC on the system works — `keygen fonts` lists them, `--font` accepts
+a family name (`Futura`), a file name (`Impact.ttf`) or an absolute path. Bold,
+heavy faces (Arial Black, Impact, Futura Bold, DIN Alternate Bold) print best;
+hairline fonts get a warning when their strokes fall under ~0.4 mm.
+
+MakerWorld's DynaPuff is a Google Font: download the TTF and pass
+`--font ~/Downloads/DynaPuff.ttf`.
+
+## Printing
+
+* Layer height 0.2 mm, 3 walls, 15 % infill; for `raised`/`engraved` you need
+  colour changes at `--base-height − 0.15` (2.85 mm by default).
+* Slicers: Bambu Studio, Orca — import the `.3mf`, set a filament per object.
+  PrusaSlicer/Cura — import the per-part STLs and assign extruders, or use a
+  colour change at the plate top.
+* `--magnet` pockets are blind holes from the underside: pause or print
+  face-down, press-fit Ø6 × 2 mm magnets.
+
+## Config fields
+
+See `keygen/model.py` — `Config` is the single source of truth; the CLI flags,
+the GUI widgets and the JSON file all map 1:1 onto its fields.

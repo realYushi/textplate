@@ -1,0 +1,214 @@
+"""Command line interface.
+
+    python -m keygen make --text "Happy Birthday" --font Impact -o out
+    python -m keygen fonts --search arial
+    python -m keygen icons
+    python -m keygen gui
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import os
+import sys
+from typing import Any
+
+from . import __version__
+from .model import Config
+from .pipeline import render
+
+
+def _add_overrides(p: argparse.ArgumentParser) -> None:
+    """Expose every non-text Config field as a CLI flag."""
+    for f in dataclasses.fields(Config):
+        if f.name in ("text", "out_dir", "name"):
+            continue
+        flag = "--" + f.name.replace("_", "-")
+        default = f.default if f.default is not dataclasses.MISSING else None
+        if isinstance(default, bool):
+            p.add_argument(flag, dest=f.name, action="store_true", default=None)
+            p.add_argument("--no-" + f.name.replace("_", "-"), dest=f.name, action="store_false")
+        elif isinstance(default, int) and not isinstance(default, bool):
+            p.add_argument(flag, dest=f.name, type=int)
+        elif isinstance(default, float):
+            p.add_argument(flag, dest=f.name, type=float)
+        else:
+            p.add_argument(flag, dest=f.name, type=str)
+
+
+def _cfg_from_args(args: argparse.Namespace) -> Config:
+    cfg = Config()
+    if getattr(args, "config", None):
+        cfg = Config.load(args.config)
+    overrides = {}
+    for f in dataclasses.fields(Config):
+        val = getattr(args, f.name, None)
+        if val is not None and f.name not in ("out_dir",):
+            overrides[f.name] = val
+    if getattr(args, "text", None) is not None:
+        # allow "line one\nline two" from the shell
+        overrides["text"] = args.text.replace("\\n", "\n")
+    if getattr(args, "text_file", None):
+        with open(args.text_file, encoding="utf-8") as fh:
+            overrides["text"] = fh.read().rstrip("\n")
+    if getattr(args, "out", None):
+        overrides["out_dir"] = args.out
+    if getattr(args, "name", None):
+        overrides["name"] = args.name
+    return cfg.update(**overrides)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="keygen",
+        description="Generate 3D-printable, multi-colour name keychains from text.",
+    )
+    ap.add_argument("--version", action="version", version=f"keygen {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    mk = sub.add_parser("make", help="build a keychain")
+    mk.add_argument("--text", help="text to render; use \\n for a second line")
+    mk.add_argument("--text-file", help="read the text from a file instead")
+    mk.add_argument("-o", "--out", help="output directory (default ./out)")
+    mk.add_argument("-n", "--name", help="file name stem (default 'keychain')")
+    mk.add_argument("--config", help="JSON config to start from")
+    mk.add_argument("--json", action="store_true", help="print the result as JSON")
+    _add_overrides(mk)
+
+    bt = sub.add_parser("batch", help="one keychain per line of a text file")
+    bt.add_argument("file", help="text file, one design per line")
+    bt.add_argument("-o", "--out", help="output directory")
+    bt.add_argument("--config", help="JSON config to start from")
+    bt.add_argument("--max-items", type=int, default=0)
+    _add_overrides(bt)
+
+    fonts = sub.add_parser("fonts", help="list available font files")
+    fonts.add_argument("--search", default="", help="filter substring")
+    fonts.add_argument("--limit", type=int, default=0)
+
+    icons = sub.add_parser("icons", help="list built-in icon shapes")
+
+    gui = sub.add_parser("gui", help="open the interactive preview window")
+
+    stl = sub.add_parser("inspect", help="report stats for an STL/3MF file")
+    stl.add_argument("path")
+
+    args = ap.parse_args(argv)
+
+    if args.cmd == "make":
+        cfg = _cfg_from_args(args)
+        result = render(cfg)
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "info": result["info"],
+                        "warnings": result["warnings"],
+                        "files": result["files"],
+                        "seconds": round(result["seconds"], 3),
+                    },
+                    indent=2,
+                )
+            )
+        return 0
+
+    if args.cmd == "batch":
+        base = Config.load(args.config) if args.config else Config()
+        if getattr(args, "out", None):
+            base = base.update(out_dir=args.out)
+        overrides = {
+            f.name: getattr(args, f.name)
+            for f in dataclasses.fields(Config)
+            if getattr(args, f.name, None) is not None
+            and f.name not in ("text", "out_dir", "name")
+        }
+        lines = [
+            ln.strip()
+            for ln in open(args.file, encoding="utf-8").read().splitlines()
+            if ln.strip()
+        ]
+        if args.max_items:
+            lines = lines[: args.max_items]
+        ok = fail = 0
+        for i, ln in enumerate(lines, 1):
+            safe = "".join(c if (c.isalnum() or c in "-_") else "_" for c in ln)[:40]
+            cfg = base.update(text=ln, name=f"{i:02d}_{safe}", **overrides)
+            try:
+                res = render(cfg, verbose=False)
+                print(f"[{i}/{len(lines)}] ✅ {ln!r} → {res['info']['plate_w']} × "
+                      f"{res['info']['plate_h']} mm")
+                for w in res["warnings"]:
+                    print(f"        ⚠️  {w}")
+                ok += 1
+            except Exception as exc:
+                print(f"[{i}/{len(lines)}] ❌ {ln!r}: {exc}")
+                fail += 1
+        print(f"\ndone: {ok} ok, {fail} failed, output in {base.out_dir}")
+        return 0 if fail == 0 else 1
+
+    if args.cmd == "fonts":
+        from .text import list_fonts, resolve_font
+
+        names = list_fonts()
+        if args.search:
+            names = [n for n in names if args.search.lower() in n.lower()]
+        if args.limit:
+            names = names[: args.limit]
+        print(f"{len(names)} fonts (default resolves to {os.path.basename(resolve_font(None))})")
+        for n in names:
+            print(" ", n)
+        return 0
+
+    if args.cmd == "icons":
+        from .icons import ICONS
+
+        print("built-in icons:", ", ".join(sorted(ICONS)))
+        return 0
+
+    if args.cmd == "gui":
+        from .gui import run
+
+        run()
+        return 0
+
+    if args.cmd == "inspect":
+        return _inspect(args.path)
+
+    return 1
+
+
+def _inspect(path: str) -> int:
+    import numpy as np
+
+    from . import geom
+
+    if not os.path.exists(path):
+        print(f"no such file: {path}")
+        return 2
+    if path.lower().endswith(".stl"):
+        with open(path, "rb") as f:
+            f.seek(80)
+            n = int(np.frombuffer(f.read(4), "<u4")[0])
+            rec = np.frombuffer(
+                f.read(n * 50),
+                dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")],
+            )
+        tris = rec["v"].astype(float)
+        key = np.round(tris.reshape(-1, 3), 4)
+        uniq, inv = np.unique(key, axis=0, return_inverse=True)
+        mesh = geom.Mesh(uniq, inv.reshape(-1, 3))
+        ok, stats = geom.check_watertight(mesh)
+        lo, hi = tris.reshape(-1, 3).min(0), tris.reshape(-1, 3).max(0)
+        print(f"{os.path.basename(path)}: {n} triangles")
+        print(f"  bbox  {hi[0]-lo[0]:.2f} × {hi[1]-lo[1]:.2f} × {hi[2]-lo[2]:.2f} mm")
+        print(f"  volume {geom.signed_volume(mesh)/1000:.3f} cm³")
+        print(f"  watertight: {'yes ✅' if ok else 'no ❌'}  {stats}")
+        return 0 if ok else 1
+    print("inspect currently supports STL only")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

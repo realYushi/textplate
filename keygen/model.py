@@ -1,0 +1,386 @@
+"""Keychain model assembly: config -> extruded, coloured parts."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any, Callable, Optional
+
+import shapely
+from shapely.geometry import Point, box
+from shapely.ops import unary_union
+
+from . import icons
+from .geom import (
+    EMPTY_MESH,
+    Mesh,
+    clean,
+    extrude,
+    extrude_with_blind_holes,
+    iter_polygons,
+    translate,
+)
+from .text import shape_text
+
+OV = 0.15  # parts interpenetrate by this much so slicers union them cleanly
+
+
+# --------------------------------------------------------------------------
+# configuration
+# --------------------------------------------------------------------------
+@dataclass
+class Config:
+    # ---- text -----------------------------------------------------------
+    text: str = "Happy Birthday\nMy Sweetheart"
+    font: str = "Arial Black"
+    size_line1: float = 7.5  # used for every line when size_auto
+    size_line2: float = 9.0  # only used when size_auto is False
+    size_auto: bool = True
+    letter_spacing: float = 0.0
+    line_gap: float = 0.8
+    uppercase: bool = False
+    align: str = "center"  # left | center | right
+    curve_deg: float = 0.0  # >0 bends text upward (badge style)
+
+    # ---- base plate -----------------------------------------------------
+    outline: float = 2.6  # plate margin around the text
+    base_height: float = 3.0
+    base_color: str = "#FF0000"
+
+    # ---- text relief ----------------------------------------------------
+    mode: str = "raised"  # raised | engraved | floating
+    raise_height: float = 0.8
+    text_color: str = "#FFFFFF"
+    inlay: bool = False  # engraved only: fill the recess floor with text_color
+
+    # ---- overall size ---------------------------------------------------
+    max_width: float = 0.0  # 0 = unconstrained; >0 shrinks the design to fit
+    scale: float = 1.0
+
+    # ---- icon slot ------------------------------------------------------
+    icon: str = "none"
+    icon_size: float = 16.0
+    icon_color: str = "#FFC0CB"
+    icon_side: str = "left"  # left | right | inner-left | inner-right
+    icon_gap: float = 0.8
+    icon_height: float = 0.8  # 0 = same as raise_height
+
+    # ---- keyring --------------------------------------------------------
+    ring: bool = True
+    ring_style: str = "tab"  # tab | hole | slot
+    ring_side: str = "left"  # left | right | top
+    ring_hole: float = 4.0
+    ring_wall: float = 2.4
+    ring_slot: float = 1.5  # slot hole length as a multiple of ring_hole
+
+    # ---- magnets --------------------------------------------------------
+    magnet: bool = False
+    magnet_diameter: float = 6.0
+    magnet_depth: float = 2.0
+    magnet_count: int = 1
+    magnet_spacing: float = 14.0
+
+    # ---- output ---------------------------------------------------------
+    out_dir: str = ""
+    name: str = "keychain"
+    preview: bool = True
+
+    def __post_init__(self):
+        if not self.out_dir:
+            self.out_dir = os.path.join(os.getcwd(), "out")
+
+    @classmethod
+    def load(cls, path: str) -> "Config":
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+    def save(self, path: str) -> None:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(asdict(self), f, indent=2, ensure_ascii=False)
+
+    def update(self, **kw: Any) -> "Config":
+        data = asdict(self)
+        data.update({k: v for k, v in kw.items() if k in data})
+        return Config(**data)
+
+
+# --------------------------------------------------------------------------
+# parts / build
+# --------------------------------------------------------------------------
+@dataclass
+class Part:
+    name: str
+    shape: object
+    z0: float
+    z1: float
+    color: str = "#FFFFFF"
+    mesher: Optional[Callable[[], Mesh]] = None
+
+    def mesh(self) -> Mesh:
+        return self.mesher() if self.mesher else extrude(self.shape, self.z0, self.z1)
+
+
+@dataclass
+class Build:
+    parts: list[Part]
+    base_2d: object
+    relief_2d: object
+    info: dict
+    warnings: list[str] = field(default_factory=list)
+
+    def mesh_all(self) -> Mesh:
+        m = EMPTY_MESH
+        for p in self.parts:
+            m = m + p.mesh()
+        return m
+
+    @property
+    def flat_size(self) -> tuple[float, float]:
+        g = unary_union([p.shape for p in self.parts if not p.shape.is_empty])
+        b = g.bounds
+        return (b[2] - b[0], b[3] - b[1])
+
+
+def _make_ear(cfg: Config, cx: float, cy: float):
+    """Return (ear_geometry, hole_geometry) for the keyring tab."""
+    d, wall = cfg.ring_hole, cfg.ring_wall
+    r_hole, r_out = d / 2, d / 2 + wall
+    if cfg.ring_style == "slot":
+        hole = unary_union(
+            [
+                Point(cx, cy).buffer(r_hole, resolution=96),
+                box(cx - d * cfg.ring_slot / 2, cy - r_hole, cx + d * cfg.ring_slot / 2, cy + r_hole),
+            ]
+        )
+        hole = clean(hole, eps=0.01)
+        ear = clean(hole.buffer(wall, join_style="mitre", resolution=96), eps=0.01)
+    elif cfg.ring_style == "tab":
+        hole = Point(cx, cy).buffer(r_hole, resolution=96)
+        ear = Point(cx, cy).buffer(r_out, resolution=96)
+    elif cfg.ring_style == "hole":
+        return None, Point(cx, cy).buffer(r_hole, resolution=96)
+    else:
+        raise ValueError("ring_style must be tab|slot|hole")
+
+    # connector stub so the tab always overlaps the plate
+    half = max(0.8, min(r_hole, wall))
+    if cfg.ring_side == "top":
+        stub = box(cx - half, cy - r_out, cx + half, cy + r_out + 2.0)
+    elif cfg.ring_side == "right":
+        stub = box(cx - 2.0, cy - half, cx + r_out, cy + half)
+    else:
+        stub = box(cx - r_out, cy - half, cx + 2.0, cy + half)
+    return clean(unary_union([ear, stub])), hole
+
+
+def build(cfg: Config) -> Build:
+    warn: list[str] = []
+    text = cfg.text.strip("\n")
+    if not text.strip():
+        raise ValueError("text is empty")
+
+    size = cfg.size_line1 if cfg.size_auto else [cfg.size_line1, cfg.size_line2]
+    shaped = shape_text(
+        text,
+        font=cfg.font,
+        size_mm=size,
+        letter_spacing=cfg.letter_spacing,
+        align=cfg.align,
+        uppercase=cfg.uppercase,
+        line_gap=cfg.line_gap * cfg.size_line1 / 10.0,
+        curve_deg=cfg.curve_deg,
+    )
+    text_geom = shapely.union_all(shaped.lines)
+
+    mode = cfg.mode
+    if mode not in ("raised", "engraved", "floating"):
+        raise ValueError(f"unknown mode {mode!r} (raised|engraved|floating)")
+
+    # ---- global fit -----------------------------------------------------
+    # horizontal space consumed by anything that is not text
+    reserve = 2 * cfg.outline if cfg.mode != "floating" else 0.0
+    if cfg.ring and cfg.mode != "floating" and cfg.ring_side in ("left", "right"):
+        reserve += 2 * (cfg.ring_hole / 2 + cfg.ring_wall) - 1.0
+    fit = 1.0
+    if cfg.max_width > 0:
+        tw = text_geom.bounds[2] - text_geom.bounds[0]
+        if tw + reserve > cfg.max_width:
+            fit = max(0.05, (cfg.max_width - reserve) / tw)
+    f = fit * cfg.scale
+    if abs(f - 1.0) > 1e-9:
+        text_geom = shapely.affinity.scale(text_geom, xfact=f, yfact=f)
+        if fit < 1.0:
+            warn.append(f"text scaled by {fit:.3f} to fit max_width={cfg.max_width:g} mm")
+
+    # ---- icon -----------------------------------------------------------
+    icon_geom = None
+    if cfg.icon and cfg.icon.strip().lower() not in ("", "none"):
+        try:
+            icon_geom = icons.make(cfg.icon, cfg.icon_size * f)
+        except KeyError:
+            raise ValueError(
+                f"unknown icon {cfg.icon!r}; known: none, {', '.join(sorted(icons.ICONS))}"
+            )
+        tminx, tminy, tmaxx, tmaxy = text_geom.bounds
+        iminx, iminy, imaxx, imaxy = icon_geom.bounds
+        iw, ih = imaxx - iminx, imaxy - iminy
+        tx_c, ty_c = (tminx + tmaxx) / 2, (tminy + tmaxy) / 2
+        icx, icy = (iminx + imaxx) / 2, (iminy + imaxy) / 2
+        side = {"inner-left": "left", "inner-right": "right"}.get(cfg.icon_side, cfg.icon_side)
+        if side == "left":
+            icon_geom = translate(icon_geom, tminx - cfg.icon_gap - iw - iminx, ty_c - icy)
+        elif side == "right":
+            icon_geom = translate(icon_geom, tmaxx + cfg.icon_gap - iminx, ty_c - icy)
+        elif side == "top":
+            icon_geom = translate(icon_geom, tx_c - icx, tmaxy + cfg.icon_gap - iminy)
+        elif side == "bottom":
+            icon_geom = translate(icon_geom, tx_c - icx, tminy - cfg.icon_gap - ih - iminy)
+        else:
+            raise ValueError("icon_side must be left|right|top|bottom")
+
+    relief = unary_union([g for g in (text_geom, icon_geom) if g is not None])
+
+    # ---- keyring ear ----------------------------------------------------
+    ear_geom = hole_geom = None
+    if cfg.ring:
+        r_out = cfg.ring_hole / 2 + cfg.ring_wall
+        off = cfg.outline + r_out - 1.2
+        minx, miny, maxx, maxy = relief.bounds
+        if cfg.ring_side == "left":
+            cx, cy = minx - off, (miny + maxy) / 2
+        elif cfg.ring_side == "right":
+            cx, cy = maxx + off, (miny + maxy) / 2
+        elif cfg.ring_side == "top":
+            cx, cy = (minx + maxx) / 2, maxy + off
+        else:
+            raise ValueError("ring_side must be left|right|top")
+        ear_geom, hole_geom = _make_ear(cfg, cx, cy)
+
+    # ---- base plate -----------------------------------------------------
+    base = clean(relief.buffer(cfg.outline, join_style="round", resolution=16))
+    if ear_geom is not None:
+        base = clean(unary_union([base, ear_geom]))
+    if hole_geom is not None:
+        before = len(list(iter_polygons(base)))
+        base = base.difference(hole_geom)
+        if cfg.ring_style == "hole" and len(list(iter_polygons(base))) > before:
+            warn.append("ring hole split the plate — increase ring_wall / outline")
+    if base.is_empty:
+        raise ValueError("base plate came out empty (outline too small?)")
+
+    # ---- parts ----------------------------------------------------------
+    parts: list[Part] = []
+    h = cfg.base_height
+
+    if mode == "engraved" and cfg.raise_height >= h - 0.4:
+        clamped = max(0.2, h - 0.4)
+        warn.append(f"engrave depth clamped to {clamped:.2f} mm (keep a 0.4 mm floor)")
+        cfg = cfg.update(raise_height=clamped)
+
+    if mode == "floating":
+        parts.append(Part("text", relief, 0.0, h, cfg.text_color))
+    elif mode == "engraved":
+        depth = cfg.raise_height
+        floor_z = h - depth
+        parts.append(Part("base", base, 0.0, floor_z + OV, cfg.base_color))
+        top = clean(base.difference(relief))
+        if top.is_empty:
+            warn.append("engraved text covers the whole plate — using raised mode")
+            mode = "raised"
+            parts = [Part("base", base, 0.0, h, cfg.base_color)]
+        else:
+            parts.append(Part("plate_top", top, floor_z - OV, h, cfg.base_color))
+            if cfg.inlay:
+                if icon_geom is not None:
+                    parts.append(Part("text_inlay", text_geom, floor_z - OV, floor_z + 0.2, cfg.text_color))
+                    parts.append(Part("icon_inlay", icon_geom, floor_z - OV, floor_z + 0.2, cfg.icon_color))
+                else:
+                    parts.append(Part("inlay", relief, floor_z - OV, floor_z + 0.2, cfg.text_color))
+    else:  # raised
+        parts.append(Part("base", base, 0.0, h, cfg.base_color))
+        parts.append(Part("text", text_geom, h - OV, h + cfg.raise_height, cfg.text_color))
+        if icon_geom is not None:
+            ih = cfg.icon_height if cfg.icon_height > 0 else cfg.raise_height
+            parts.append(Part("icon", icon_geom, h - OV, h + ih, cfg.icon_color))
+
+    # ---- magnet pockets -------------------------------------------------
+    if cfg.magnet and mode == "floating":
+        warn.append("floating mode has no plate — magnet pockets skipped")
+    if cfg.magnet and mode != "floating":
+        r = cfg.magnet_diameter / 2
+        minx, miny, maxx, maxy = base.bounds
+        cy = (miny + maxy) / 2
+        n = max(1, int(cfg.magnet_count))
+        holes = [
+            Point((minx + maxx) / 2 + (i - (n - 1) / 2) * cfg.magnet_spacing, cy).buffer(r, resolution=96)
+            for i in range(n)
+        ]
+        depth = min(cfg.magnet_depth, h - 0.4)
+        if depth < cfg.magnet_depth:
+            warn.append(f"magnet_depth clamped to {depth:.2f} mm (plate too thin)")
+        for p in parts:
+            if p.name != "base":
+                continue
+            shape, z1 = p.shape, p.z1
+            p.shape = clean(shape.difference(unary_union(holes)))
+            p.mesher = lambda shape=shape, z1=z1, holes=holes, depth=depth: extrude_with_blind_holes(
+                shape, 0.0, z1, depth, holes
+            )
+        warn.append(f"{n}× magnet pocket Ø{cfg.magnet_diameter:g} × {depth:.2f} mm (underside)")
+
+    # ---- sanity checks --------------------------------------------------
+    if mode == "raised" and 0 < cfg.raise_height < 0.4:
+        warn.append("raise_height < 0.4 mm is thinner than a single extrusion line")
+    if cfg.ring and mode == "floating":
+        warn.append("floating mode ignores the keyring tab (no plate to attach it to)")
+    if cfg.ring and cfg.ring_wall < 2.0:
+        warn.append(f"ring_wall {cfg.ring_wall} mm is thin for a keyring (≥2.4 mm recommended)")
+    if cfg.ring and cfg.ring_hole < 3.0:
+        warn.append("ring_hole < 3 mm will not fit most split rings")
+    stroke = min_feature(relief)
+    if 0 < stroke < 1.0:
+        warn.append(f"thinnest text feature ≈ {stroke:.2f} mm — risky with a 0.4 mm nozzle")
+
+    top_z = max(p.z1 for p in parts)
+    solid = unary_union([p.shape for p in parts if not p.shape.is_empty])
+    info = {
+        "text": text.replace("\n", " / "),
+        "font": shaped.font_path.rsplit("/", 1)[-1],
+        "lines": len(shaped.lines),
+        "line_heights_mm": [round(x, 2) for x in shaped.line_heights],
+        "plate_w": round(solid.bounds[2] - solid.bounds[0], 2),
+        "plate_h": round(solid.bounds[3] - solid.bounds[1], 2),
+        "max_z": round(top_z, 2),
+        "mode": mode,
+        "parts": [(p.name, p.color, round(p.z0, 2), round(p.z1, 2)) for p in parts],
+    }
+    return Build(parts=parts, base_2d=base, relief_2d=relief, info=info, warnings=warn)
+
+
+def min_feature(geom, floor: float = 0.03) -> float:
+    """Half the thinnest stroke, via binary search on an inward buffer.
+
+    An inward offset of `r` survives only where the material is at least `2r`
+    thick, so the smallest `r` that still leaves nothing is half the thinnest
+    stroke in the drawing."""
+    g = geom.buffer(0) if not geom.is_valid else geom
+    if g.is_empty:
+        return 0.0
+    minx, miny, maxx, maxy = g.bounds
+    hi = max(maxx - minx, maxy - miny) / 2
+    lo = 0.0
+    if g.buffer(-floor).is_empty:
+        return 2 * floor  # everything thinner than the sampling floor
+    for _ in range(16):
+        mid = (lo + hi) / 2
+        if mid <= floor:
+            break
+        if g.buffer(-mid).is_empty:
+            hi = mid
+        else:
+            lo = mid
+    return 2 * lo
