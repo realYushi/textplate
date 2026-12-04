@@ -139,6 +139,7 @@ there immediately.
 | --- | --- |
 | `core.js` | Clipper bridge, text + emoji shaping, `simplifyPolys`, `weldContours`, `makeIcon` (emoji → outline), `buildModel`, `extrudePart`, STL/OBJ/3MF writers, `prepareScene` + canvas preview renderer |
 | `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads, font drag-and-drop |
+| `_harness.mjs` | shared browser task space for visual checks — reuse it, do not create spaces per run (that leaked 3.5 GB of renderers once) |
 | `build.mjs` | bundler (inlines libs, fonts as data URLs, rewrites `import`) |
 | `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2 |
 | `fonts/` | the bundled TTFs |
