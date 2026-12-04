@@ -76,9 +76,17 @@ slightly higher ambient so the underside of the plate does not go flat.
   alignment, uppercase, and arched text (curve slider, ±150°).
 - **Fonts** — 7 bundled (DynaPuff, Luckiest Guy, Titan One, Fredoka, Chewy,
   Righteous, Bubblegum Sans) plus any `.ttf`/`.otf` you drop on the window.
-- **Icons** — 15 procedural shapes (heart, star, sparkle, crown, flower, sun,
-  moon, crescent+star, circle, paw, smile, bear, gift, note, lightning), placed
-  left / right / above / below the text.
+- **Icons** — placed left / right / above / below the text. The icon 
+  *shapes* are emoji, not procedural artwork (see below).
+- **Colours are four filaments** — red `#D6202A`, white `#FFFFFF`, blue
+  `#1B4EA0`, black `#1A1A1A`, picked from a swatch row for the plate, the text
+  and the icon. A short list rather than a free colour input on purpose: a 3MF
+  with a colour you cannot load is a failed print, and capping the palette at
+  four keeps the "one extruder per distinct colour" rule easy to reason about.
+  Roles sharing a swatch share an extruder (red plate + white text + white icon
+  exports as 2 filaments, not 3). The capability is not removed — any hex is
+  still valid in the model and the 3MF writer; a saved config is snapped to the
+  nearest filament on load, so it can never point at a spool that is not there.
 - **Build modes**
   - *Raised* — colour plate with the text standing proud (2 filaments).
   - *Engraved* — text cut into the plate; optional flush inlay in a second colour.

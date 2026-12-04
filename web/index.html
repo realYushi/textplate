@@ -150,9 +150,27 @@
   .chk input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
   .chk.on { color: var(--fg); }
 
-  .colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
-  .colors label { text-align: center; color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .45px; }
-  .colors span { display: block; margin-top: 4px; }
+  /* Colour picker: four filament swatches per role, so the only choices are
+     the spools actually on the rack. */
+  .swatches { display: grid; gap: 7px; }
+  .swrow { display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 8px; }
+  .swrow > span { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .45px; }
+  .swrow .sw { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .swbtn {
+    height: 26px; border-radius: 6px; border: 1px solid var(--line); cursor: pointer;
+    position: relative; padding: 0; transition: border-color .12s, transform .08s;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);
+  }
+  .swbtn:hover { border-color: var(--line2); }
+  .swbtn:active { transform: scale(.96); }
+  .swbtn.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--iconon), inset 0 0 0 1px rgba(0,0,0,.18); }
+  /* A tick is the only mark that reads on both white and black. */
+  .swbtn.on::after {
+    content: ""; position: absolute; inset: 0; margin: auto; width: 9px; height: 5px;
+    border-left: 2px solid; border-bottom: 2px solid; transform: rotate(-45deg) translate(1px, -1px);
+  }
+  .swbtn[data-dark="1"].on::after { color: #fff; }
+  .swbtn[data-dark="0"].on::after { color: #111; }
 
   /* ---------------- icon picker ---------------- */
   .iconpick {
@@ -416,13 +434,12 @@
         </label>
 
         <hr class="divider">
-        <label class="row"><span>Colours</span>
-          <div class="colors">
-            <label>plate<span><input type="color" id="baseColor" value="#D6202A"></span></label>
-            <label>text<span><input type="color" id="textColor" value="#FFFFFF"></span></label>
-            <label>icon<span><input type="color" id="iconColor" value="#FFC0CB"></span></label>
-          </div>
-        </label>
+        <div class="row"><span>Colours <em>tap to set</em></span></div>
+        <div class="swatches">
+          <div class="swrow" data-role="baseColor"><span>plate</span><div class="sw"></div></div>
+          <div class="swrow" data-role="textColor"><span>text</span><div class="sw"></div></div>
+          <div class="swrow" data-role="iconColor"><span>icon</span><div class="sw"></div></div>
+        </div>
       </div>
 
       <!-- ---------------- ring ---------------- -->

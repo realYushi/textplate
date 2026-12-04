@@ -78,7 +78,7 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | `--ring-wall` | `2.0` | material around the hole mm |
 | `--magnet` | off | drill magnet pockets in the underside |
 | `--magnet-diameter`, `--magnet-depth`, `--magnet-count`, `--magnet-spacing` | `6.0`, `2.0`, `1`, `20` | pocket geometry |
-| `--base-color`, `--text-color`, `--icon-color` | `#FF0000`, `#FFFFFF`, `#FFC0CB` | hex colours |
+| `--base-color`, `--text-color`, `--icon-color` | `#D6202A`, `#FFFFFF`, `#FFFFFF` | hex colours — red, white, blue `#1B4EA0`, black `#1A1A1A` are the filaments on hand |
 | `-o/--out`, `-n/--name` | `./out`, `keychain` | output location |
 | `--config` | — | start from a saved JSON config |
 

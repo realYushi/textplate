@@ -784,7 +784,7 @@ export const DEFAULTS = {
   scale: 1.0,
   icon: "heart",
   iconSize: 11,
-  iconColor: "#FFC0CB",
+  iconColor: "#FFFFFF",
   iconSide: "left",
   iconGap: 1.2,
   iconHeight: 0,

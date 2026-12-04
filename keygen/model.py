@@ -47,7 +47,7 @@ class Config:
     # ---- base plate -----------------------------------------------------
     outline: float = 2.6  # plate margin around the text
     base_height: float = 3.0
-    base_color: str = "#FF0000"
+    base_color: str = "#D6202A"
 
     # ---- text relief ----------------------------------------------------
     mode: str = "raised"  # raised | engraved | floating
@@ -62,7 +62,7 @@ class Config:
     # ---- icon slot ------------------------------------------------------
     icon: str = "none"
     icon_size: float = 16.0
-    icon_color: str = "#FFC0CB"
+    icon_color: str = "#FFFFFF"
     icon_side: str = "left"  # left | right | inner-left | inner-right
     icon_gap: float = 0.8
     icon_height: float = 0.8  # 0 = same as raise_height

@@ -197,29 +197,94 @@ const bindSelect = (id, key) => {
   });
 };
 
-const bindColor = (id, key) => {
-  const el = $(id);
-  el.value = cfg[key];
-  el.addEventListener("input", () => {
-    cfg[key] = el.value.toUpperCase();
-    // colour changes need no re-meshing — only the scene's colour buffer
-    if (model) {
-      model.parts.forEach((p) => {
-        if (p.name === "base" || p.name === "plate_top") p.color = cfg.baseColor;
-        if (p.name === "text" || p.name === "inlay") p.color = cfg.textColor;
-        if (p.name === "icon") p.color = cfg.iconColor;
-      });
-      parts3d = parts3d.map((p) => ({
-        ...p,
-        color: p.name === "icon" ? cfg.iconColor
-          : (p.name === "text" || p.name === "inlay") ? cfg.textColor : cfg.baseColor,
-      }));
-      scene = prepareScene(parts3d);
+/**
+ * The filaments actually on the rack: red, white, blue, black.
+ *
+ * Keeping this a short list instead of a free colour input is the point — a
+ * 3MF with a colour you cannot load is a failed print. Each role (plate, text,
+ * icon) picks from the same four swatches, which is also what makes the
+ * "one extruder per distinct colour" rule in the 3MF writer easy to reason
+ * about: at most four slots, and two roles sharing a swatch share a slot.
+ */
+const FILAMENTS = [
+  { name: "red", hex: "#D6202A", dark: true },
+  { name: "white", hex: "#FFFFFF", dark: false },
+  { name: "blue", hex: "#1B4EA0", dark: true },
+  { name: "black", hex: "#1A1A1A", dark: true },
+];
+const FILAMENT_HEX = FILAMENTS.map((f) => f.hex);
+
+/** Snap an arbitrary colour onto the nearest filament, so an old config or a
+ *  Python-made JSON cannot leave a role pointing at a spool that is not there. */
+function nearestFilament(hex) {
+  const rgb = (h) => {
+    const n = parseInt(h.replace("#", "").slice(0, 6), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const [r, g, b] = rgb(hex || "#FFFFFF");
+  let best = FILAMENTS[0], bestD = Infinity;
+  for (const f of FILAMENTS) {
+    const [fr, fg, fb] = rgb(f.hex);
+    const d = (r - fr) ** 2 + (g - fg) ** 2 + (b - fb) ** 2;
+    if (d < bestD) { bestD = d; best = f; }
+  }
+  return best.hex;
+}
+
+function buildSwatches() {
+  for (const row of document.querySelectorAll(".swrow")) {
+    const key = row.dataset.role;
+    const box = row.querySelector(".sw");
+    box.innerHTML = "";
+    for (const f of FILAMENTS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "swbtn";
+      b.dataset.hex = f.hex;
+      b.dataset.dark = f.dark ? "1" : "0";
+      b.title = f.name;
+      b.style.background = f.hex;
+      b.addEventListener("click", () => setColor(key, f.hex));
+      box.appendChild(b);
     }
-    dirty = true;
-  });
-  el.addEventListener("change", () => scheduleBuild(false, 0));
-};
+  }
+  paintSwatches();
+}
+
+function paintSwatches() {
+  for (const row of document.querySelectorAll(".swrow")) {
+    const key = row.dataset.role;
+    for (const b of row.querySelectorAll(".swbtn")) {
+      b.classList.toggle("on", b.dataset.hex === cfg[key]);
+    }
+  }
+}
+
+function setColor(key, hex) {
+  if (cfg[key] === hex) return;
+  cfg[key] = hex;
+  applyColors();
+  paintSwatches();
+  dirty = true;
+  scheduleBuild(false, 0);   // the 3MF slot table changes with the colours
+}
+
+/** Re-colour the existing geometry: no re-meshing is needed for a colour edit. */
+function applyColors() {
+  if (model) {
+    model.parts.forEach((p) => {
+      if (p.name === "base" || p.name === "plate_top") p.color = cfg.baseColor;
+      if (p.name === "text" || p.name === "text_inlay" || p.name === "inlay") p.color = cfg.textColor;
+      if (p.name === "icon" || p.name === "icon_inlay") p.color = cfg.iconColor;
+    });
+  }
+  parts3d = parts3d.map((p) => ({
+    ...p,
+    color: p.name === "icon" || p.name === "icon_inlay" ? cfg.iconColor
+      : (p.name === "text" || p.name === "text_inlay" || p.name === "inlay") ? cfg.textColor : cfg.baseColor,
+  }));
+  scene = prepareScene(parts3d);
+}
 
 const bindSeg = (id, key) => {
   const wrap = $(id);
@@ -560,9 +625,11 @@ const initUI = () => {
   bindRange("raiseHeight", "raiseHeight", (v) => v.toFixed(1) + " mm");
   bindCheck("inlay", "inlay");
   bindRange("maxWidth", "maxWidth", (v) => (v ? v.toFixed(0) + " mm" : "off"));
-  bindColor("baseColor", "baseColor");
-  bindColor("textColor", "textColor");
-  bindColor("iconColor", "iconColor");
+  // snap any non-filament colour (old config, imported JSON) onto the rack
+  for (const key of ["baseColor", "textColor", "iconColor"]) {
+    cfg[key] = nearestFilament(cfg[key]);
+  }
+  buildSwatches();
 
   bindCheck("ring", "ring");
   bindSelect("ringStyle", "ringStyle");
