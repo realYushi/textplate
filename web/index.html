@@ -157,10 +157,40 @@
   textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
   input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   select { cursor: pointer; }
-  /* The font picker shows each name in its own face, so the open list reads as
-     a sample sheet rather than 19 words to guess from. */
-  select#font { font-size: 13px; }
-  select#font option { font-size: 13px; padding: 5px 6px; }
+  /* --------------------------------------------------------------- fonts
+   * A real listbox, because a native popup renders its options in the system
+   * font no matter what font-family they carry. Each row is a sample. */
+  .fontpick { position: relative; }
+  .fontbtn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 7px 9px; border-radius: 8px; cursor: pointer;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--fg);
+    font-size: 14px; line-height: 1.2; text-align: left; transition: border-color .12s, background .12s;
+  }
+  .fontbtn:hover { border-color: var(--line2); }
+  .fontbtn:focus-visible { border-color: var(--accent); outline: 2px solid var(--iconon); outline-offset: 1px; }
+  .fontbtn svg { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--dim); stroke-width: 2; }
+  .fontbtn[aria-expanded="true"] { border-color: var(--accent); }
+  .fontlist {
+    position: absolute; left: 0; top: calc(100% + 4px); z-index: 20;
+    /* On a narrow window the panel goes full-width and a 20-row list stretched
+       the full 840 px reads as a table, not a menu. Cap the width so it stays a
+       dropdown at every size. NB `min-width: 100%` cannot be used to make it at
+       least as wide as the button: min-width beats max-width in CSS, so the cap
+       silently stopped applying. */
+    width: min(100%, 340px);
+    max-height: 264px; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--line2); border-radius: 9px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .28); padding: 4px;
+  }
+  .fontlist[hidden] { display: none; }
+  .fontlist button {
+    display: block; width: 100%; text-align: left; padding: 7px 9px;
+    background: none; border: 0; border-radius: 6px; cursor: pointer;
+    color: var(--fg); font-size: 15px; line-height: 1.35;
+  }
+  .fontlist button:hover, .fontlist button.focus { background: var(--panel3); }
+  .fontlist button[aria-selected="true"] { background: var(--iconon); color: var(--accent); }
   input[type=range] { width: 100%; accent-color: var(--accent); height: 18px; cursor: pointer; }
   input[type=color] {
     width: 100%; height: 32px; padding: 0; border: 1px solid var(--line2);
@@ -378,10 +408,19 @@
         </label>
 
         <label class="row"><span>Font</span>
-          <!-- Filled from `fontFiles` at start-up, so the list shown is always
-               exactly the list bundled — a hand-written <option> set silently
-               drifts every time a font is added. -->
-          <select id="font"></select>
+          <!-- A native <select> popup is drawn by the OS, which ignores
+               font-family on <option>: macOS paints every row in the system
+               font, so the sample-in-its-own-face trick only ever worked in the
+               inline listbox. This is a real listbox instead, built from
+               `fontFiles`, so each row can be drawn in its own face. -->
+          <div class="fontpick">
+            <button type="button" class="fontbtn" id="fontbtn"
+                    aria-haspopup="listbox" aria-expanded="false">
+              <span id="fontbtnlabel"></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="fontlist" id="fontlist" role="listbox" aria-label="Font" hidden></div>
+          </div>
         </label>
         <p class="note" id="fonterr" hidden></p>
         <label class="row"><span>Size <em id="sizeLine1v"></em></span>

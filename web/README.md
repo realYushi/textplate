@@ -101,7 +101,10 @@ slightly higher ambient so the underside of the plate does not go flat.
   Archivo Black, Bowlby One, Lilita One, DynaPuff, Fredoka, Bubblegum Sans,
   Chewy, Bangers, Bakbak One, Bungee, Ranchers, Righteous, Chango, Sigmar One,
   Fugaz One, Shrikhand, Rubik Mono One, and the emoji face). The picker draws
-  each name in its own typeface, so choosing is looking, not guessing.
+  each name in its own typeface, so choosing is looking, not guessing. That
+  needs a real listbox, not a `<select>`: the OS draws a native popup and
+  ignores `font-family` on `<option>`, so a native menu shows twenty names in
+  the system font.
   Loading your own file is gone: it needed a second font path, a drag target
   and a "did it work?" label, and the bundled set covers the styles people were
   dropping in.

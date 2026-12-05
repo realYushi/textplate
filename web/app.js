@@ -128,7 +128,12 @@ function restoreCfg(base) {
     if (typeof saved[k] !== want) continue;
     out[k] = saved[k];
   }
-  if (!Object.prototype.hasOwnProperty.call(fontFiles, out.font) && out.font !== EMOJI_FONT) {
+  // A saved config can name a font that is no longer offered — the emoji face
+  // used to be selectable as "Emoji only", and earlier builds let you load your
+  // own file under its filename. Neither appears in the picker any more, so
+  // snapping them to the default is what keeps the label, the list and the
+  // model describing the same font.
+  if (!Object.prototype.hasOwnProperty.call(fontFiles, out.font) || out.font === EMOJI_FONT) {
     out.font = base.font;
   }
   return out;
@@ -538,38 +543,100 @@ function updateModeHint() {
  * from the `fontFiles` table the loader actually uses. Adding a font meant
  * editing both, and forgetting left the font bundled but unreachable.
  */
+/**
+ * Font names available as text faces, in picker order.
+ */
+const textFontNames = () => Object.keys(fontFiles).filter((n) => n !== EMOJI_FONT);
+
 function buildFontList() {
-  const sel = $("font");
-  sel.innerHTML = "";
-  for (const name of Object.keys(fontFiles)) {
-    if (name === EMOJI_FONT) continue;      // emoji face, not a text face
-    const o = new Option(FONT_LABELS[name] || name, name);
-    // Show each name in its own face, so the list reads as samples instead of
-    // as 19 words to guess from. Costs nothing extra: the @font-face rules
-    // below point at the SAME data URL the loader already holds.
-    o.style.fontFamily = `kg-${name}, ui-sans-serif`;
-    sel.append(o);
+  const list = $("fontlist");
+  list.innerHTML = "";
+  for (const name of textFontNames()) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.role = "option";
+    b.dataset.v = name;
+    b.setAttribute("aria-selected", name === cfg.font ? "true" : "false");
+    b.textContent = FONT_LABELS[name] || name;
+    // The whole point: each row is a sample, not a word to guess from.
+    b.style.fontFamily = `kg-${name}, ui-sans-serif`;
+    b.onclick = () => { setFont(name); closeFontList(); };
+    list.append(b);
   }
-  // After the first paint: the picker's option text is the only thing that
-  // needs these faces, and inflating 2.4 MB must not delay the preview.
-  requestAnimationFrame(() => requestAnimationFrame(() => installFontFaces()));
+  paintFontLabel();
+  // After the first paint: these faces are only needed to draw the list, and
+  // inflating 2.4 MB of outlines must not delay the preview.
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    await installFontFaces();
+    paintFontLabel();
+  }));
 }
 
-/**
- * Paint the picker's own label in the chosen face.
- *
- * A closed <select> renders the selected option's text with the SELECT's
- * font-family, not the option's, so without this the control reads "Bungee" in
- * the UI font while the list reads it in Bungee — the sample only shows up
- * after you open the list.
- */
-function paintFontLabel() {
-  const sel = $("font");
-  if (!sel) return;
-  const known = Object.prototype.hasOwnProperty.call(fontFiles, sel.value);
-  sel.style.fontFamily = known && sel.value !== EMOJI_FONT
-    ? `kg-${sel.value}, ui-sans-serif` : "";
+function setFont(name) {
+  if (!Object.prototype.hasOwnProperty.call(fontFiles, name)) return;
+  cfg.font = name;
+  for (const b of $("fontlist").children) {
+    b.setAttribute("aria-selected", b.dataset.v === name ? "true" : "false");
+  }
+  paintFontLabel();
+  scheduleBuild(false, 0);
 }
+
+function paintFontLabel() {
+  const label = $("fontbtnlabel");
+  const btn = $("fontbtn");
+  if (!label || !btn) return;
+  const name = cfg.font;
+  label.textContent = FONT_LABELS[name] || name || "Font";
+  // The closed control is a sample too — that is the only place the face is
+  // visible without opening anything.
+  btn.style.fontFamily = Object.prototype.hasOwnProperty.call(fontFiles, name) && name !== EMOJI_FONT
+    ? `kg-${name}, ui-sans-serif` : "";
+}
+
+/* ---- listbox behaviour: same keyboard contract as a native <select> ------ */
+
+let fontFocus = -1;
+let typeahead = "";
+let typeaheadTimer = 0;
+
+function openFontList() {
+  const list = $("fontlist");
+  if (!list.hidden) return;
+  fontFocus = Math.max(0, textFontNames().indexOf(cfg.font));
+  list.hidden = false;
+  $("fontbtn").setAttribute("aria-expanded", "true");
+  syncFontFocus();
+  document.addEventListener("pointerdown", onFontOutside, true);
+}
+
+function closeFontList() {
+  const list = $("fontlist");
+  if (list.hidden) return;
+  list.hidden = true;
+  $("fontbtn").setAttribute("aria-expanded", "false");
+  fontFocus = -1;
+  document.removeEventListener("pointerdown", onFontOutside, true);
+  $("fontbtn").focus();
+}
+
+function onFontOutside(e) {
+  if (!e.target.closest(".fontpick")) closeFontList();
+}
+
+function syncFontFocus() {
+  const items = [...$("fontlist").children];
+  items.forEach((b, i) => b.classList.toggle("focus", i === fontFocus));
+  const cur = items[fontFocus];
+  if (!cur) return;
+  // Scroll the focused row into view only when it is off-screen, so the list
+  // does not jump on every arrow press.
+  const lr = $("fontlist").getBoundingClientRect();
+  const cr = cur.getBoundingClientRect();
+  if (cr.top < lr.top) $("fontlist").scrollTop -= lr.top - cr.top;
+  else if (cr.bottom > lr.bottom) $("fontlist").scrollTop += cr.bottom - lr.bottom;
+}
+
 
 /**
  * Expose every bundled face to CSS under a private family name.
@@ -604,10 +671,44 @@ const initUI = () => {
   initTheme();
   bindText("text", "text");
   buildFontList();
-  bindSelect("font", "font");
-  paintFontLabel();
-  $("font").addEventListener("change", paintFontLabel);
-  requestAnimationFrame(() => requestAnimationFrame(paintFontLabel));
+  $("fontbtn").addEventListener("click", () => {
+    if ($("fontlist").hidden) openFontList(); else closeFontList();
+  });
+  $("fontbtn").addEventListener("keydown", (e) => {
+    const n = textFontNames().length;
+    const list = $("fontlist");
+    if (e.key === "Escape") { if (!list.hidden) { e.preventDefault(); closeFontList(); } return; }
+    const open = () => { if (list.hidden) openFontList(); };
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); open();
+      const d = e.key === "ArrowDown" ? 1 : -1;
+      fontFocus = (fontFocus + d + n) % n;
+      syncFontFocus();
+      return;
+    }
+    if (e.key === "Home" || e.key === "End") {
+      e.preventDefault(); open();
+      fontFocus = e.key === "Home" ? 0 : n - 1;
+      syncFontFocus();
+      return;
+    }
+    if ((e.key === "Enter" || e.key === " ") && !list.hidden) {
+      e.preventDefault();
+      const name = textFontNames()[fontFocus];
+      if (name) { setFont(name); closeFontList(); }
+      return;
+    }
+    // Type-ahead: jump to the first face whose label starts with the typed run.
+    if (e.key.length === 1 && /[a-z0-9 ]/i.test(e.key)) {
+      open();
+      typeahead += e.key.toLowerCase();
+      clearTimeout(typeaheadTimer);
+      typeaheadTimer = setTimeout(() => { typeahead = ""; }, 700);
+      const names = textFontNames();
+      const hit = names.find((nm) => (FONT_LABELS[nm] || nm).toLowerCase().startsWith(typeahead));
+      if (hit) { fontFocus = names.indexOf(hit); syncFontFocus(); }
+    }
+  });
   bindRange("sizeLine1", "sizeLine1", (v) => v.toFixed(2) + " mm");
   bindRange("sizeLine2", "sizeLine2", (v) => v.toFixed(2) + " mm");
   bindCheck("sizeAuto", "sizeAuto");
