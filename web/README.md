@@ -35,7 +35,12 @@ Simple is a view, not a reduced feature set: every value it hides keeps its
 meaning, keeps being applied, and comes back unchanged when you switch to
 Advanced. The choice is remembered between visits.
 
-## Emoji
+## Emoji and icons
+
+One picker, one target. The **into text / as icon** switch above the grid says
+where a tap goes, and the grid itself changes to match: "into text" shows the
+159-tile emoji palette, "as icon" shows the icon presets drawn from the same
+outlines the model prints. The line under the grid names the current icon.
 
 Type or paste any emoji — the palette under the text box inserts one at the
 caret, and the OS emoji picker works too. All **3781 fully-qualified sequences**

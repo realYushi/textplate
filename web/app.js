@@ -410,10 +410,47 @@ const EMOJI_SETS = [
   "💡 📚 ✏️ 📐 🔧 🔨 ⚙️ 🔬 🔭 💻 📱 ⌨️ 🎧 📷 🎬 🖌️",
 ];
 
-function buildEmojiPicker() {
+/**
+ * The single picker, whose CONTENTS follow the target switch.
+ *
+ * One grid in one place beats two grids side by side: the switch says what a
+ * tap does, and the tiles show what it can do it with. In text mode that is the
+ * curated emoji palette; in icon mode it is the icon presets, drawn from the
+ * same outlines the model prints.
+ */
+async function buildEmojiPicker() {
+  const wrap = $("emojipick");
+  if (!wrap) return;
+  if (!emojiFont) {
+    try {
+      emojiFont = await loadFont(EMOJI_FONT);
+      ICONS._font = emojiFont;
+    } catch { /* tiles fall back to text glyphs */ }
+  }
+  iconPicker = wrap;                 // one element serves both roles
+  renderPalette();
+}
+
+function renderPalette() {
   const wrap = $("emojipick");
   if (!wrap) return;
   wrap.innerHTML = "";
+  if (emojiTarget === "icon") {
+    wrap.classList.add("iconpick");
+    for (const name of ["none", ...ICONS.presets]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "iconbtn" + (cfg.icon === name ? " on" : "");
+      b.dataset.v = name;
+      b.title = name === "none" ? "no icon" : iconText(name);
+      if (name === "none") b.textContent = "\u2205";
+      else b.innerHTML = iconPreviewSvg(iconText(name));
+      b.onclick = () => setIcon(name);
+      wrap.appendChild(b);
+    }
+    return;
+  }
+  wrap.classList.remove("iconpick");
   for (const ch of EMOJI_SETS.join(" ").split(" ").filter(Boolean)) {
     const b = document.createElement("button");
     b.type = "button";
@@ -422,6 +459,71 @@ function buildEmojiPicker() {
     b.onclick = () => insertEmoji(ch);
     wrap.appendChild(b);
   }
+}
+
+/**
+ * Where an emoji goes.
+ *
+ * Two adjacent grids with different destinations and no label was the whole
+ * complaint: both looked like "an emoji picker", so tapping one sometimes
+ * appended to the text and sometimes replaced the icon. One grid plus this
+ * switch means the destination is chosen before the tap, and the header text
+ * restates it in words.
+ */
+let emojiTarget = "text";
+
+function setEmojiTarget(target, save = true) {
+  emojiTarget = target === "icon" ? "icon" : "text";
+  document.body.classList.toggle("icontarget", emojiTarget === "icon");
+  for (const b of $("emojitarget").children) {
+    const on = b.dataset.v === emojiTarget;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  const hint = $("emojihint");
+  if (hint) {
+    hint.textContent = emojiTarget === "icon"
+      ? "Taps replace the icon. Only one emoji."
+      : "Taps add to the text at the caret.";
+  }
+  // The field's placeholder has to agree with what a tap does, too.
+  const box = $("emojicustom");
+  if (box) box.placeholder = emojiTarget === "icon" ? "or type an icon emoji…" : "or type an emoji…";
+  if (typeof renderPalette === "function" && $("emojipick")) renderPalette();
+  updateIconCurrent();
+  if (save) { try { localStorage.setItem("keygen.emojitarget", emojiTarget); } catch { /* private mode */ } }
+}
+
+/** One line saying what the icon currently is, since the grid can be scrolled. */
+function updateIconCurrent() {
+  const el = $("iconcurrent");
+  if (!el) return;
+  const on = cfg.icon && cfg.icon !== "none";
+  // In icon mode the grid already shows the selection, so the line only adds
+  // the NAME of the choice (the tiles are drawings). In text mode it is the
+  // only place the icon is named at all.
+  el.hidden = !on;
+  if (on) el.textContent = `Icon: ${iconText(cfg.icon)}${emojiTarget === "icon" ? "" : " (switch to \u201cas icon\u201d to change)"}`;
+}
+
+/** Put one emoji where the switch says it belongs. */
+function placeEmoji(ch) {
+  if (emojiTarget === "icon") {
+    setIcon(ch);
+  } else {
+    insertEmoji(ch);
+  }
+}
+
+/** Set the icon from any path (a tile, a typed emoji, the random button). */
+function setIcon(v) {
+  cfg.icon = v || "none";
+  if (iconPicker) {
+    [...iconPicker.children].forEach((x) => x.classList.toggle("on", x.dataset.v === cfg.icon));
+  }
+  updateIconCurrent();
+  syncIconDependent();
+  scheduleBuild(false, 0);
 }
 
 /**
@@ -470,6 +572,7 @@ function randomEmoji() {
     ch = pool[(pool.indexOf(ch) + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length];
   }
   lastRandom = ch;
+  if (emojiTarget === "icon") { setIcon(ch); flashRandom(ch); return; }
   insertEmoji(ch, true);
 }
 
@@ -491,65 +594,22 @@ function insertEmoji(ch, flash = false) {
   cfg.text = ta.value;
   interacting = false;
   scheduleBuild(false, 0);
-  if (flash) {
-    // A random pick is easy to miss in a wall of emoji, so the button tells you
-    // what it chose.
-    const btn = $("btnRandom");
-    if (btn) {
-      btn.classList.remove("picked");
-      void btn.offsetWidth;                 // restart the animation
-      btn.classList.add("picked");
-      btn.title = `random emoji (R) — last: ${ch}`;
-    }
-  }
+  if (flash) flashRandom(ch);
+}
+
+/** A random pick is easy to miss in a wall of emoji, so the button says what it chose. */
+function flashRandom(ch) {
+  const btn = $("btnRandom");
+  if (!btn) return;
+  btn.classList.remove("picked");
+  void btn.offsetWidth;                     // restart the animation
+  btn.classList.add("picked");
+  btn.title = `random emoji (R) — last: ${ch}`;
 }
 
 /* ------------------------------------------------------------ icon picker */
 
 let iconPicker = null;
-
-/**
- * Icon tiles are emoji now, rendered through the same shaper the model uses.
- *
- * The tile is a real outline, not a `<img>` of an emoji: rebuilding it as SVG
- * means the tile cannot disagree with the geometry that gets printed, and it
- * needs no network or system emoji font at runtime.
- */
-async function buildIconPicker() {
-  const wrap = $("iconpick");
-  if (!wrap) return;
-  if (!emojiFont) {
-    try {
-      emojiFont = await loadFont(EMOJI_FONT);
-      ICONS._font = emojiFont;
-    } catch (err) {
-      wrap.innerHTML = `<p class="note">emoji font failed to load: ${err.message}</p>`;
-      return;
-    }
-  }
-  wrap.innerHTML = "";
-  const options = ["none", ...ICONS.presets];
-  for (const name of options) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "iconbtn" + (cfg.icon === name ? " on" : "");
-    b.dataset.v = name;
-    b.title = name === "none" ? "no icon" : iconText(name);
-    if (name === "none") {
-      b.textContent = "\u2205";
-    } else {
-      b.innerHTML = iconPreviewSvg(iconText(name));
-    }
-    b.onclick = () => {
-      cfg.icon = name;
-      [...wrap.children].forEach((x) => x.classList.toggle("on", x === b));
-      syncIconDependent();
-      scheduleBuild(false, 0);
-    };
-    wrap.appendChild(b);
-  }
-  iconPicker = wrap;
-}
 
 /**
  * Render a tile from the SAME 2D geometry the model uses, so the picker can
@@ -659,6 +719,15 @@ const initUI = () => {
   bindCheck("uppercase", "uppercase");
 
   buildEmojiPicker();
+  $("emojitarget").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (b) setEmojiTarget(b.dataset.v);
+  });
+  try {
+    const saved = localStorage.getItem("keygen.emojitarget");
+    if (saved === "icon" || saved === "text") emojiTarget = saved;
+  } catch { /* private mode */ }
+  setEmojiTarget(emojiTarget, false);
   $("btnRandom").onclick = () => randomEmoji();
   addEventListener("keydown", (e) => {
     if (e.key !== "r" && e.key !== "R") return;
@@ -667,20 +736,20 @@ const initUI = () => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     randomEmoji();
   });
-  buildIconPicker();
-  const custom = $("iconcustom");
+  const custom = $("emojicustom");
   if (custom) {
     custom.value = iconText(cfg.icon) !== cfg.icon ? "" : cfg.icon;
     custom.addEventListener("input", () => {
       const v = custom.value.trim();
-      // An empty field means "no icon"; anything else becomes the icon.
-      cfg.icon = v || "none";
-      // keep the tile row honest: no preset matches a typed emoji
-      if (iconPicker) {
-        [...iconPicker.children].forEach((x) => x.classList.toggle("on", x.dataset.v === cfg.icon));
+      // Typing goes to the same place a tap does, so the two cannot disagree.
+      if (emojiTarget === "icon") {
+        setIcon(v || "none");
+        return;
       }
-      syncIconDependent();
-      scheduleBuild(true, 260);
+      // Text target: treat the box as "insert this into the text now", which is
+      // what someone typing here while the switch says "into text" means.
+      insertEmoji(v);
+      custom.value = "";
     });
     custom.addEventListener("change", () => { interacting = false; scheduleBuild(false, 0); });
   }
