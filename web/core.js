@@ -795,7 +795,11 @@ export const DEFAULTS = {
   mode: "raised",
   raiseHeight: 0.8,
   textColor: "#FFFFFF",
-  inlay: false,
+  // Fill the engraving with the text colour. On by default: an engraved keychain
+  // with an empty groove is a single-colour part with a shadow, and the whole
+  // point of engraving on a multi-material printer is the second colour sitting
+  // flush in the groove.
+  inlay: true,
   maxWidth: 0,
   // Target footprint width in mm, 0 = natural size. Unlike `maxWidth` (a hard
   // upper bound that can only shrink) this is BIDIRECTIONAL: it is what a
@@ -810,11 +814,16 @@ export const DEFAULTS = {
   // letter size) and is a different design decision. Dragging a size handle
   // means "make this bigger", so "object" is the default.
   scaleMode: "object",
-  // Whether the keyring hole scales with the piece. Kept off by default: the
-  // hole is the one dimension constrained by something OUTSIDE the print (the
-  // split ring), so shrinking the design until the ring no longer fits is a
-  // failure that a proportional scale would produce silently.
-  scaleHole: false,
+  // Whether the keyring hole scales with the piece.
+  //
+  // ON by default: "make this bigger" means the whole thing, hole included, or
+  // the result is not the same design at a different size. It was off first, on
+  // the theory that the hole is constrained by the split ring rather than by the
+  // model — true, but the ring is a 25 mm standard loop and the hole only
+  // approaches it at the extremes, so refusing to scale by default fought the
+  // common case to protect an unusual one. The thin-lug warning below still
+  // covers the case where scaling shrinks the wall too far.
+  scaleHole: true,
   // Which dimension the "exact size" control solves for. All three are just
   // measures of the same piece, and all three are affine in the object scale, so
   // the same two-probe solve works for each — the only thing that changes is
@@ -1143,8 +1152,18 @@ function buildOnce(cfg, font, opts = {}) {
   // It is the lug's OUTER radius that is derived from hole + wall, so a fixed
   // hole in a scaled-down design eats the plate. Say so rather than shipping a
   // lug a split ring tears through.
-  if (!fast && c.ring && mode !== "floating" && !c.scaleHole && objK < 0.95 && c.ringWall < 1.6) {
-    warn.push(`keyring wall is ${c.ringWall.toFixed(2)} mm at this size — enable "scale the hole" or make the piece bigger`);
+  // Scaling the hole protects the WALL but can still push the hole below what a
+  // split ring needs; pinning it protects the HOLE but thins the wall. Warn on
+  // whichever is actually marginal rather than only on the pinned case.
+  if (!fast && c.ring && mode !== "floating") {
+    // `c` is ALREADY scaled by objK at this point (scaleCfgLengths ran above),
+    // so multiplying again applied the scale twice: at a 40 mm target a 4 mm
+    // hole was reported as 1.9 mm instead of 2.7 mm.
+    if (c.scaleHole && objK < 0.95 && c.ringHole < 3.2) {
+      warn.push(`keyring hole is ${c.ringHole.toFixed(1)} mm at this size — most split rings need 3.2 mm or more`);
+    } else if (!c.scaleHole && objK < 0.95 && c.ringWall < 1.6) {
+      warn.push(`keyring wall is ${c.ringWall.toFixed(2)} mm at this size — enable "scale the hole" or make the piece bigger`);
+    }
   }
 
   // The keyring hole, in world space, when there is one. Two uses: the overlay

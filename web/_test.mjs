@@ -75,6 +75,9 @@ function audit(mesh) {
 const cases = {
   "raised": {},
   "engraved": { mode: "engraved", raiseHeight: 1.0 },
+  // Inlay is the DEFAULT for engraving now, so the interesting case is the one
+  // where it is turned off — that is what a single-filament print needs.
+  "engraved no inlay": { mode: "engraved", inlay: false },
   "engraved+inlay": { mode: "engraved", inlay: true },
   "floating": { mode: "floating", text: "LUCY" },
   "magnet": { magnet: true, magnetCount: 2 },

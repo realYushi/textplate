@@ -618,10 +618,10 @@
       <hr class="sep">
       <div class="page" id="page-ring" role="tabpanel" aria-labelledby="tab-ring">
         <label class="chk on" id="ringwrap"><input type="checkbox" id="ring" checked> Keyring tab</label>
-        <!-- Scaling the piece leaves the hole alone by default, because the hole
-             is sized by the split ring rather than by the design. This is the
-             escape hatch for when proportion matters more. -->
-        <label class="chk sub off" id="scaleholerow"><input type="checkbox" id="scaleHole"> Scale the hole too</label>
+        <!-- On by default: "make it bigger" should mean the whole thing. Turning
+             it off pins the hole, which is what you want when the ring you own
+             only just fits — the overlay labels the hole when it is pinned. -->
+        <label class="chk sub off" id="scaleholerow"><input type="checkbox" id="scaleHole" checked> Scale the hole with the piece</label>
         <div class="row2">
           <label class="row"><span>Style</span>
             <select id="ringStyle">

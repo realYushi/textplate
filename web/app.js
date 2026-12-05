@@ -613,7 +613,7 @@ function syncSizeBar() {
   field.classList.toggle("derived", axis !== "w" || !cfg.targetWidth);
   $("dimH").classList.toggle("pinned", axis === "h" && cfg.targetH > 0);
   $("dimZ").classList.toggle("pinned", axis === "z" && cfg.targetZ > 0);
-  $("scaleholerow")?.classList.toggle("off", !(cfg.targetWidth > 0 || Math.abs(cfg.scale - 1) > 1e-6));
+  $("scaleholerow")?.classList.toggle("off", !(cfg.targetWidth > 0 || cfg.targetH > 0 || cfg.targetZ > 0 || Math.abs(cfg.scale - 1) > 1e-6));
   // The buttons work on whole millimetres from the measured width.
   $("sizeDown").disabled = w <= 6;
   $("sizeUp").disabled = w >= 300;
@@ -706,7 +706,7 @@ const reveal = () => $("hint")?.classList.add("gone");
 function updateModeHint() {
   const hints = {
     raised: "Raised text on a coloured plate — 2 filaments, no supports.",
-    engraved: "Text carved into the plate; enable the inlay for a flush second colour.",
+    engraved: "Text carved into the plate and filled flush with the text colour — 2 filaments.",
     floating: "Just the letters as one solid — no plate, no tab.",
   };
   $("modehint").textContent = hints[cfg.mode] || "";
@@ -952,9 +952,11 @@ const initUI = () => {
     setTargetWidth(Math.round(base) + d);
   };
   // "Scale the hole too" only means something when the piece can be scaled.
+  // Only meaningful when something is actually being scaled.
+  const scaling = () => cfg.targetWidth > 0 || cfg.targetH > 0 || cfg.targetZ > 0 || Math.abs(cfg.scale - 1) > 1e-6;
   const syncScaleHole = () => {
     const row = $("scaleholerow");
-    if (row) row.classList.toggle("off", !(cfg.targetWidth > 0 || Math.abs(cfg.scale - 1) > 1e-6));
+    if (row) row.classList.toggle("off", !scaling());
   };
   $("scaleHole").checked = !!cfg.scaleHole;
   $("scaleHole").addEventListener("change", (e) => {
@@ -1899,8 +1901,13 @@ function drawOverlay() {
 
       // Say that the hole stays put, but put it in the chip: a caption below the
       // circle lands on the red plate and is unreadable there.
-      const held = Math.abs(model.info.objScale - 1) > 0.05 && !cfg.scaleHole;
+      // The hole is the one number constrained by something OUTSIDE the print, so
+      // say which way it is going: pinned at a fixed diameter, or scaling with
+      // everything else.
+      const held = !cfg.scaleHole;
+      const scaled = Math.abs(model.info.objScale - 1) > 0.05;
       if (held) chip(octx, c0.x, c0.y - rad - 13, `hole ${h.dia.toFixed(1)} · fixed`, dpr, true);
+      else if (scaled) chip(octx, c0.x, c0.y - rad - 13, `hole ${h.dia.toFixed(1)} · scaled`, dpr);
     }
   }
 
