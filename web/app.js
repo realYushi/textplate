@@ -287,6 +287,8 @@ function applyColors() {
       : (p.name === "text" || p.name === "text_inlay" || p.name === "inlay") ? cfg.textColor : cfg.baseColor,
   }));
   scene = prepareScene(parts3d);
+  window.__kgScene = scene;   // test hook: lets a harness re-render at any angle
+  window.__kgParts = parts3d;  // test hook: raw parts, to add probe geometry
 }
 
 const bindSeg = (id, key) => {
@@ -781,6 +783,9 @@ async function doBuild() {
       mesh: extrudePart(p),
     }));
     scene = prepareScene(parts3d);
+    // test hooks: let a harness re-render the live scene at arbitrary angles
+    window.__kgScene = scene;
+    window.__kgParts = parts3d;
     const tris = scene.count;
     const ms = Math.round(performance.now() - t0);
     lastBuildMs = ms;

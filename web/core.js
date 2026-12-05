@@ -1748,9 +1748,51 @@ export function prepareScene(parts) {
     if (v[1] < lo1) lo1 = v[1]; if (v[1] > hi1) hi1 = v[1];
     if (v[2] < lo2) lo2 = v[2]; if (v[2] > hi2) hi2 = v[2];
   }
+  // Framing extents, per elevation, maximised over azimuth.
+  //
+  // The auto-fit used to measure THIS FRAME's projected bounding box, so the
+  // scale depended on the silhouette: a 49 mm keychain seen end-on projects only
+  // 14 mm wide, and fit-to-box magnified by 66% mid-turn. Spinning the turntable
+  // therefore looked like zooming in and out.
+  //
+  // Fix: pre-sample the projection over every azimuth (0..170 in 10 deg steps)
+  // for each elevation on a fixed grid, keep the widest extent per elevation, and
+  // interpolate at render time. The value then cannot depend on azimuth at all,
+  // so a spin keeps the scale EXACTLY constant, while tilting re-frames smoothly
+  // — which is what you want, since the piece genuinely needs a different frame
+  // when you look at it from above. Framing on the global maximum instead would
+  // be rotation-proof too, but a rod sweeps a square across all orientations, so
+  // the default view would shrink ~25% for nothing.
+  const cx = (lo0 + hi0) / 2, cy = (lo1 + hi1) / 2, cz = (lo2 + hi2) / 2;
+  const ELEV_LO = -30, ELEV_HI = 90, ELEV_STEP = 10;
+  const nEl = Math.round((ELEV_HI - ELEV_LO) / ELEV_STEP) + 1;
+  const extX = new Float64Array(nEl), extY = new Float64Array(nEl);
+  for (let ei = 0; ei < nEl; ei++) {
+    const el = ((ELEV_LO + ei * ELEV_STEP) * Math.PI) / 180;
+    const ce = Math.cos(el), se = Math.sin(el);
+    let mx = 0, my = 0;
+    for (let azDeg = 0; azDeg < 180; azDeg += 10) {
+      const az = (azDeg * Math.PI) / 180;
+      const ca = Math.cos(az), sa = Math.sin(az);
+      // same basis as the renderer: right = [ca, sa, 0], up = [-se*sa, se*ca, ce]
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const v of all.verts) {
+        const x = v[0] - cx, y = v[1] - cy, z = v[2] - cz;
+        const px = ca * x + sa * y;
+        const py = -se * sa * x + se * ca * y + ce * z;
+        if (px < x0) x0 = px; if (px > x1) x1 = px;
+        if (py < y0) y0 = py; if (py > y1) y1 = py;
+      }
+      if (x1 - x0 > mx) mx = x1 - x0;
+      if (y1 - y0 > my) my = y1 - y0;
+    }
+    extX[ei] = Math.max(mx, 1e-6);
+    extY[ei] = Math.max(my, 1e-6);
+  }
   return {
     verts: all.verts, tris: all.tris, triColor, normals: nrm, count: all.tris.length,
     bounds: { lo0, lo1, lo2, hi0, hi1, hi2 },
+    extent: { lo: ELEV_LO, step: ELEV_STEP, n: nEl, x: extX, y: extY },
   };
 }
 
@@ -1826,13 +1868,35 @@ export function renderPreview(ctx, scene, opts = {}) {
     if (py < y0) y0 = py; if (py > y1) y1 = py;
   }
   const spanX = Math.max(x1 - x0, 1e-6), spanY = Math.max(y1 - y0, 1e-6);
-  const fit = 0.9 * Math.min(W / spanX, H / spanY) * zoom;
+  // Frame on the widest extent the model presents at THIS elevation over all
+  // azimuths (see `extent` in prepareScene), never on this frame's silhouette.
+  // Measured before the change: fit went 21.9 -> 36.4 px/mm across half a turn,
+  // a 66% breathing that read as a zoom while only the turntable was turning.
+  let ext = null;
+  if (sc.extent) {
+    const g = sc.extent;
+    const t = Math.min(g.n - 1, Math.max(0, (elevation - g.lo) / g.step));
+    const i0 = Math.floor(t), i1 = Math.min(g.n - 1, i0 + 1), f = t - i0;
+    // interpolate, then pad slightly so a sample landing between grid points
+    // cannot crop
+    ext = {
+      x: (g.x[i0] + (g.x[i1] - g.x[i0]) * f) * 1.02,
+      y: (g.y[i0] + (g.y[i1] - g.y[i0]) * f) * 1.02,
+    };
+  }
+  const fit = (sc.extent ? 0.9 * Math.min(W / ext.x, H / ext.y)
+                         : 0.9 * Math.min(W / spanX, H / spanY)) * zoom;
   // Pan is expressed as a fraction of the viewport, so it is independent of
   // canvas size (the canvas is resized by the quality scaler at any moment) and
   // of the supersample factor. Screen Y is flipped in the projection (`my - py`),
   // so panY is subtracted from `my` below: positive panY slides the model up.
-  const mx = (x0 + x1) / 2 - (panX * W) / fit;
-  const my = (y0 + y1) / 2 - (panY * H) / fit;
+  //
+  // Centre on the projection of the model's own centre (the origin, since every
+  // vertex is pre-translated by -c above), NOT on the projected bounding box.
+  // The box centre wanders as the piece turns, which made the model wobble
+  // across the canvas even with the scale held still.
+  const mx = -(panX * W) / fit;
+  const my = -(panY * H) / fit;
   const ox = W / 2, oy = H / 2;
 
   // ---- buffers
