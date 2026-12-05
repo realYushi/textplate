@@ -19,6 +19,22 @@ This is the recommended way to use keygen — it is the fastest of the three
 front-ends (the Python GUI and CLI in `../keygen` do the same job with a more
 forgiving kernel, and are useful for batch runs).
 
+## Simple and Advanced
+
+The panel opens in **Simple**: text, font, size, an emoji, an icon, the build
+style, the four filaments and the keyring. That is enough for a finished
+keychain, and it is one scroll instead of three tabs.
+
+**Advanced** (the switch in the header) adds the controls that have a good
+default — own font file, per-line size, line gap, tracking, curve, align,
+uppercase, icon size and side, margin, plate and relief height, inlay, max
+width, and the magnet pockets. It splits the panel back into the Text / Style /
+Ring tabs.
+
+Simple is a view, not a reduced feature set: every value it hides keeps its
+meaning, keeps being applied, and comes back unchanged when you switch to
+Advanced. The choice is remembered between visits.
+
 ## Emoji
 
 Type or paste any emoji — the palette under the text box inserts one at the

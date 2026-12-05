@@ -79,7 +79,7 @@
     padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
   }
   .brand b { font-size: 14.5px; letter-spacing: .2px; }
-  .brand > div { flex: 1; min-width: 0; }
+  .brand > div:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button.theme {
     display: grid; place-items: center; flex: none;
     width: 28px; height: 28px; padding: 0; border-radius: 8px;
@@ -109,6 +109,19 @@
   .scroll::-webkit-scrollbar-thumb:hover { background: var(--thumb2); }
   .page { display: none; animation: fade .12s ease-out; }
   .page.on { display: block; }
+
+  .modeseg {
+    display: flex; gap: 2px; background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 7px; padding: 2px; margin-left: auto;
+  }
+  .modeseg button {
+    background: none; border: 0; color: var(--dim); font: inherit; font-size: 10px;
+    font-weight: 600; padding: 3px 7px; border-radius: 5px; cursor: pointer;
+    letter-spacing: .2px; transition: color .12s, background .12s;
+  }
+  .modeseg button:hover { color: var(--fg); }
+  .modeseg button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  body.adv .brand div:first-of-type span { display: none; }
   @keyframes fade { from { opacity: .5; transform: translateY(-2px); } }
 
   label.row { display: block; margin: 0 0 12px; }
@@ -354,6 +367,45 @@
       scroll-behavior: auto !important;
     }
   }
+  /* ---------------------------------------------------------- two levels
+   * Simple is not a different app, it is the same app with the rows that have a
+   * sensible default removed from view. Nothing is disabled: every value keeps
+   * its meaning and every control keeps working in simple mode; Advanced only
+   * decides what is SHOWN. Toggling a body class (rather than rebuilding the
+   * DOM) means the single set of bindings in app.js serves both levels.
+   *
+   * These rules sit at the END of the sheet on purpose: `[data-adv]` and the
+   * component selectors it must beat (`label.row`, `.chk`, `.row2`) all have
+   * specificity (0,1,0), so source order is what decides.
+   * ---------------------------------------------------------------------- */
+  [data-adv], body:not(.adv) [data-adv] { display: none; }
+  /* Each hidden element must be restored to ITS OWN display type, not to a
+     blanket `block`: `.row2` is a two-column grid, and forcing block on it
+     stacked "line gap" and "tracking" vertically. */
+  body.adv .row2[data-adv] { display: grid; }
+  body.adv label.row[data-adv] { display: block; }
+  body.adv label.chk[data-adv] { display: flex; }
+  body.adv div[data-adv] { display: block; }
+  /* In simple mode there is nothing worth tabbing between, so the three pages
+     become one scroll and the tab strip disappears. */
+  body:not(.adv) #tabs { display: none; }
+  body:not(.adv) .page, body:not(.adv) .page.on { display: block; }
+  /* Simple mode collapses three tabs into one scroll, so the groups that the
+     tabs used to separate need a visible boundary again. */
+  .sep { display: none; }
+  body:not(.adv) .sep { display: block; border: 0; border-top: 1px solid var(--line); margin: 16px 0 14px; }
+  /* The 16 icon tiles are four full rows — the single tallest block in the
+     panel. Simple mode shows the first two rows and lets the rest scroll, the
+     same way the emoji palette is handled, so the two pickers behave alike. */
+  body:not(.adv) .iconpick {
+    max-height: 148px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px;
+    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  }
+  body:not(.adv) .iconpick::-webkit-scrollbar { width: 8px; }
+  body:not(.adv) .iconpick::-webkit-scrollbar-thumb {
+    background: var(--thumb); border-radius: 9px; border: 2px solid var(--panel);
+  }
 </style>
 </head>
 <body>
@@ -362,6 +414,10 @@
     <div class="brand">
       <span class="dot"></span>
       <div><b>keygen</b> <span>· offline keychain maker</span></div>
+      <div class="modeseg" id="uimode" role="group" aria-label="Interface detail">
+        <button data-v="simple" class="on">Simple</button>
+        <button data-v="adv">Advanced</button>
+      </div>
       <button id="btnTheme" class="theme" title="Light / dark (T)" aria-label="Toggle theme"></button>
     </div>
 
@@ -396,7 +452,7 @@
             <option value="NotoEmoji">Emoji only</option>
           </select>
         </label>
-        <label class="row"><span>Own font file <em id="fontfileName">.ttf / .otf</em></span>
+        <label class="row" data-adv><span>Own font file <em id="fontfileName">.ttf / .otf</em></span>
           <!-- A real <input type=file> is styled by the browser's UA sheet, and
                that is a grey 2005 button that ignores every theme token. The
                input stays (it is the accessible, keyboard-reachable control) but
@@ -411,12 +467,12 @@
         <label class="row"><span>Size <em id="sizeLine1v"></em></span>
           <input type="range" id="sizeLine1" min="3" max="26" step="0.25" value="8">
         </label>
-        <label class="chk" id="sizeAutowrap"><input type="checkbox" id="sizeAuto" checked> Auto-size every line</label>
-        <label class="row" id="size2row"><span>Size, line 2+ <em id="sizeLine2v"></em></span>
+        <label class="chk" id="sizeAutowrap" data-adv><input type="checkbox" id="sizeAuto" checked> Auto-size every line</label>
+        <label class="row" id="size2row" data-adv><span>Size, line 2+ <em id="sizeLine2v"></em></span>
           <input type="range" id="sizeLine2" min="3" max="26" step="0.25" value="6">
         </label>
 
-        <div class="row2">
+        <div class="row2" data-adv>
           <label class="row"><span>Line gap <em id="lineGapv"></em></span>
             <input type="range" id="lineGap" min="0" max="4" step="0.1" value="1">
           </label>
@@ -425,19 +481,20 @@
           </label>
         </div>
 
-        <label class="row"><span>Curve <em id="curveDegv"></em></span>
+        <label class="row" data-adv><span>Curve <em id="curveDegv"></em></span>
           <input type="range" id="curveDeg" min="-150" max="150" step="5" value="0">
         </label>
 
-        <label class="row"><span>Align</span>
+        <label class="row" data-adv><span>Align</span>
           <div class="seg" id="align">
             <button data-v="left">Left</button>
             <button class="on" data-v="center">Center</button>
             <button data-v="right">Right</button>
           </div>
         </label>
-        <label class="chk" id="uppercasewrap"><input type="checkbox" id="uppercase"> UPPERCASE</label>
+        <label class="chk" id="uppercasewrap" data-adv><input type="checkbox" id="uppercase"> UPPERCASE</label>
 
+        <hr class="sep">
         <div class="row emojihead">
           <span>Emoji</span>
           <button class="mini" id="btnRandom" type="button" title="Insert a random emoji (R)">
@@ -453,14 +510,14 @@
           <div class="emojiscroll"><div class="emojipick" id="emojipick"></div></div>
         </label>
 
-        <hr class="divider">
+        <hr class="sep">
         <label class="row"><span>Icon <em id="iconhint">any emoji</em></span>
           <div class="iconpick" id="iconpick"></div>
           <input type="text" id="iconcustom" placeholder="or type any emoji…"
                  maxlength="16" spellcheck="false"
                  style="margin-top:6px;font-size:13px">
         </label>
-        <div id="iconopts">
+        <div id="iconopts" data-adv>
           <div class="row2">
             <label class="row"><span>Icon size <em id="iconSizev"></em></span>
               <input type="range" id="iconSize" min="4" max="30" step="0.5" value="11">
@@ -478,6 +535,7 @@
       </div>
 
       <!-- ---------------- style ---------------- -->
+      <hr class="sep">
       <div class="page" id="page-style" role="tabpanel" aria-labelledby="tab-style">
         <label class="row"><span>Build</span>
           <div class="seg" id="mode">
@@ -488,10 +546,10 @@
         </label>
         <p class="note" id="modehint"></p>
 
-        <label class="row"><span>Margin <em id="outlinev"></em></span>
+        <label class="row" data-adv><span>Margin <em id="outlinev"></em></span>
           <input type="range" id="outline" min="0.6" max="8" step="0.1" value="2">
         </label>
-        <div class="row2">
+        <div class="row2" data-adv>
           <label class="row"><span>Plate height <em id="baseHeightv"></em></span>
             <input type="range" id="baseHeight" min="1" max="8" step="0.1" value="3">
           </label>
@@ -499,8 +557,8 @@
             <input type="range" id="raiseHeight" min="0.4" max="4" step="0.1" value="0.8">
           </label>
         </div>
-        <label class="chk" id="inlaywrap"><input type="checkbox" id="inlay"> Inlay colour in the engraving</label>
-        <label class="row"><span>Max width <em id="maxWidthv"></em></span>
+        <label class="chk" id="inlaywrap" data-adv><input type="checkbox" id="inlay"> Inlay colour in the engraving</label>
+        <label class="row" data-adv><span>Max width <em id="maxWidthv"></em></span>
           <input type="range" id="maxWidth" min="0" max="160" step="2" value="0">
         </label>
 
@@ -514,6 +572,7 @@
       </div>
 
       <!-- ---------------- ring ---------------- -->
+      <hr class="sep">
       <div class="page" id="page-ring" role="tabpanel" aria-labelledby="tab-ring">
         <label class="chk on" id="ringwrap"><input type="checkbox" id="ring" checked> Keyring tab</label>
         <div class="row2">
@@ -532,7 +591,7 @@
             </select>
           </label>
         </div>
-        <div class="row2">
+        <div class="row2" data-adv>
           <label class="row"><span>Hole Ø <em id="ringHolev"></em></span>
             <input type="range" id="ringHole" min="2" max="10" step="0.25" value="4">
           </label>
@@ -541,24 +600,29 @@
           </label>
         </div>
 
-        <hr class="divider">
-        <label class="chk" id="magnetwrap"><input type="checkbox" id="magnet"> Magnet pockets (underside)</label>
-        <p class="note">Blind holes, so the part stays watertight — glue in Ø6×2 magnets.</p>
-        <div class="row2">
-          <label class="row"><span>Magnet Ø <em id="magnetDiameterv"></em></span>
-            <input type="range" id="magnetDiameter" min="3" max="12" step="0.5" value="6">
-          </label>
-          <label class="row"><span>Depth <em id="magnetDepthv"></em></span>
-            <input type="range" id="magnetDepth" min="0.6" max="4" step="0.1" value="2">
-          </label>
-        </div>
-        <div class="row2">
-          <label class="row"><span>Count</span>
-            <input type="number" id="magnetCount" min="1" max="6" step="1" value="1">
-          </label>
-          <label class="row"><span>Spacing <em id="magnetSpacingv"></em></span>
-            <input type="range" id="magnetSpacing" min="6" max="60" step="1" value="20">
-          </label>
+        <!-- The whole magnet block hides together. Marking only the checkbox
+             left its radius/depth/count/spacing sliders and the explanatory
+             note visible in simple mode with nothing to switch them on. -->
+        <div data-adv>
+          <hr class="divider">
+          <label class="chk" id="magnetwrap"><input type="checkbox" id="magnet"> Magnet pockets (underside)</label>
+          <p class="note">Blind holes, so the part stays watertight — glue in Ø6×2 magnets.</p>
+          <div class="row2">
+            <label class="row"><span>Magnet Ø <em id="magnetDiameterv"></em></span>
+              <input type="range" id="magnetDiameter" min="3" max="12" step="0.5" value="6">
+            </label>
+            <label class="row"><span>Depth <em id="magnetDepthv"></em></span>
+              <input type="range" id="magnetDepth" min="0.6" max="4" step="0.1" value="2">
+            </label>
+          </div>
+          <div class="row2">
+            <label class="row"><span>Count</span>
+              <input type="number" id="magnetCount" min="1" max="6" step="1" value="1">
+            </label>
+            <label class="row"><span>Spacing <em id="magnetSpacingv"></em></span>
+              <input type="range" id="magnetSpacing" min="6" max="60" step="1" value="20">
+            </label>
+          </div>
         </div>
       </div>
     </div>

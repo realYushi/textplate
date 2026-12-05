@@ -98,6 +98,39 @@ function persistCfg() {
 }
 
 const cfg = restoreCfg(DEFAULTS);
+
+/**
+ * Which level of the interface is showing.
+ *
+ * "simple" is the same app with defaulted rows hidden, not a reduced feature
+ * set: every value keeps its meaning and keeps working, and the advanced rows
+ * come back exactly as configured. Stored separately from `cfg` because it is a
+ * view preference, not part of the design.
+ */
+const UI_KEY = "keygen.ui";
+function readUiMode() {
+  try {
+    const v = localStorage.getItem(UI_KEY);
+    if (v === "adv" || v === "simple") return v;
+  } catch { /* private mode */ }
+  return "simple";
+}
+let uiMode = readUiMode();
+
+function applyUiMode(mode, save = true) {
+  uiMode = mode === "adv" ? "adv" : "simple";
+  document.body.classList.toggle("adv", uiMode === "adv");
+  for (const b of $("uimode").children) {
+    const on = b.dataset.v === uiMode;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  // The visible page changes, so the panel's scroll position is meaningless —
+  // and jumping to the top is what someone switching level expects.
+  const sc = document.querySelector(".scroll");
+  if (sc) sc.scrollTop = 0;
+  if (save) { try { localStorage.setItem(UI_KEY, uiMode); } catch { /* private mode */ } }
+}
 let font = null;
 let emojiFont = null;
 let model = null;
@@ -681,6 +714,13 @@ const initUI = () => {
   mc.value = cfg.magnetCount;
   mc.addEventListener("input", () => { cfg.magnetCount = parseInt(mc.value || "1", 10); scheduleBuild(true); });
   mc.addEventListener("change", () => scheduleBuild(false, 0));
+
+  // interface level
+  $("uimode").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (b) applyUiMode(b.dataset.v);
+  });
+  applyUiMode(uiMode, false);   // no write on load: it would store a default
 
   // tabs — one function for clicks and keys, so the ARIA state and the visual
   // state cannot disagree.
