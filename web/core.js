@@ -701,24 +701,27 @@ export const ICONS = {};
 
 /** Presets offered as tiles in the picker. Any other emoji works by typing. */
 /* Chosen for bold silhouettes: an icon is small, and line-art emoji with
- * hairlines print badly. Measured stroke width at an 11 mm icon is noted. */
+ * hairlines print badly. The figure beside each is the thinnest stroke at the
+ * default 11 mm icon, measured by running buildModel and reading its own
+ * erosion probe — `chunky` means it never trips the 0.45 mm warning at all.
+ * `star` is the only preset that warns at the default size. */
 ICONS.presets = [
-  "heart",    // 0.62 mm
-  "star",     // 0.44 mm — the thinnest preset, warns below ~13 mm
-  "sparkle",  // 0.66
+  "heart",    // chunky
+  "star",     // 0.44 mm — the only preset that warns at the default 11 mm
+  "sparkle",  // 0.68
   "moon",     // 0.59
-  "crown",    // 2.55 — solid
-  "bolt",     // 0.63
-  "rainbow",  // 0.57
-  "clover",   // 0.92
-  "bear",     // 4.63 — solid
-  "cat",      // 1.19
-  "unicorn",  // 3.21 — solid
-  "flower",   // 0.62
-  "cake",     // 2.23 — solid
-  "gift",     // 0.86
-  "party",    // 0.69
-  "rocket",   // 1.84
+  "crown",    // chunky
+  "bolt",     // 0.62
+  "rainbow",  // 0.60
+  "clover",   // chunky
+  "bear",     // chunky
+  "cat",      // chunky
+  "unicorn",  // chunky
+  "flower",   // 0.55
+  "cake",     // chunky
+  "gift",     // chunky
+  "party",    // 0.72
+  "rocket",   // chunky
 ];
 
 ICONS.glyphs = {
@@ -727,8 +730,9 @@ ICONS.glyphs = {
    * HATCH fill: U+2764 comes out of the font as a heart outline plus eight thin
    * vertical slivers, and so did the extruded keychain icon — the default model
    * looked striped. U+2665 is a single solid contour (1 ring, 24 points).
-   * Checked across the whole emoji block: only 8 of 3520 glyphs hatch, and no
-   * preset besides `heart` is affected. */
+   * Checked across the whole emoji block with a hatch signature (>1 hole over
+   * 45% of the exterior, plus >=3 slivers of aspect >=4:1): 86 of 3520 glyphs
+   * hatch, and no preset besides `heart` is among them. */
   heart: "\u2665", star: "\u2b50", sparkle: "\u2728", moon: "\u{1f319}",
   crown: "\u{1f451}", bolt: "\u26a1", rainbow: "\u{1f308}", clover: "\u{1f340}",
   bear: "\u{1f43b}", cat: "\u{1f431}", unicorn: "\u{1f984}", flower: "\u{1f33c}",
@@ -1510,7 +1514,14 @@ export function toOBJ(parts) {
 
 export function toMTL(parts) {
   const lines = ["# keygen materials\n"];
+  // One material per name. The base is emitted as two parts in engraved mode
+  // (the slab and the embossed top), so a naive loop declares `newmtl base`
+  // twice; OBJ readers keep the last one, which happens to be identical here,
+  // but duplicate material names are invalid and some importers warn.
+  const seen = new Set();
   for (const p of parts) {
+    if (seen.has(p.name)) continue;
+    seen.add(p.name);
     const [r, g, b] = hexRgb(p.color);
     lines.push(`newmtl ${p.name}\nKd ${(r / 255).toFixed(4)} ${(g / 255).toFixed(4)} ${(b / 255).toFixed(4)}\n`);
   }
