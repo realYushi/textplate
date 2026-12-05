@@ -682,13 +682,36 @@ const initUI = () => {
   mc.addEventListener("input", () => { cfg.magnetCount = parseInt(mc.value || "1", 10); scheduleBuild(true); });
   mc.addEventListener("change", () => scheduleBuild(false, 0));
 
-  // tabs
-  $("tabs").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-page]");
-    if (!b) return;
-    [...$("tabs").children].forEach((x) => x.classList.toggle("on", x === b));
+  // tabs — one function for clicks and keys, so the ARIA state and the visual
+  // state cannot disagree.
+  const selectTab = (b, focus = false) => {
+    const tabs = [...$("tabs").children];
+    for (const t of tabs) {
+      const on = t === b;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+      t.tabIndex = on ? 0 : -1;      // roving tabindex: one stop for the group
+    }
     document.querySelectorAll(".page").forEach((p) =>
       p.classList.toggle("on", p.id === "page-" + b.dataset.page));
+    if (focus) b.focus();
+  };
+  $("tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-page]");
+    if (b) selectTab(b);
+  });
+  $("tabs").addEventListener("keydown", (e) => {
+    const tabs = [...$("tabs").children];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let j = null;
+    if (e.key === "ArrowRight") j = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") j = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") j = 0;
+    else if (e.key === "End") j = tabs.length - 1;
+    if (j === null) return;
+    e.preventDefault();
+    selectTab(tabs[j], true);
   });
 
   // font file input + drag&drop
@@ -832,6 +855,7 @@ async function doBuild() {
     // test hooks: let a harness re-render the live scene at arbitrary angles
     window.__kgScene = scene;
     window.__kgParts = parts3d;
+    window.__kgFonts = { font, emojiFont };
     const tris = scene.count;
     const ms = Math.round(performance.now() - t0);
     lastBuildMs = ms;
@@ -843,6 +867,12 @@ async function doBuild() {
       + `<i>·</i>${ms} ms${fast ? " (fast)" : ""}`;
     if (emptyModel) {
       $("stat").innerHTML = `<span class="placeholder">No text yet — type something to build a keychain</span>`;
+    }
+    // Export needs something to export. Disabling the buttons says so up front;
+    // a button that looks live and silently does nothing reads as broken.
+    for (const id of ["btn3mf", "btnStl", "btnObj", "btnAll"]) {
+      const b = $(id);
+      if (b) b.disabled = emptyModel;
     }
     const wb = $("warnbox");
     if (warn) {

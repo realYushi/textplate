@@ -226,7 +226,7 @@
     color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px;
   }
   button.mini {
-    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px;
+    display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px 5px 7px;
     background: var(--panel2); color: var(--dim); border: 1px solid var(--line); border-radius: 6px;
     font: inherit; font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px; cursor: pointer;
     transition: color .12s, border-color .12s, background .12s;
@@ -338,6 +338,18 @@
     .legend { display: none; }
     .vbtns { display: none; }
   }
+  /* Respect the OS setting. The transforms here are 2-4 px presses and 12 ms
+     colour fades — pleasant for most people, and exactly the kind of movement
+     that makes some people motion-sick. `transition: none` keeps every state
+     change, it just stops animating it. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 </style>
 </head>
 <body>
@@ -349,15 +361,21 @@
       <button id="btnTheme" class="theme" title="Light / dark (T)" aria-label="Toggle theme"></button>
     </div>
 
-    <div class="tabs" id="tabs">
-      <button class="on" data-page="text">Text</button>
-      <button data-page="style">Style</button>
-      <button data-page="ring">Ring</button>
+    <!-- WAI-ARIA tab pattern: these are three views of one panel, so they get
+         the roles, the roving tabindex and the arrow-key handling an assistive
+         technology user expects. Without it they are three anonymous buttons. -->
+    <div class="tabs" id="tabs" role="tablist" aria-label="Settings">
+      <button class="on" data-page="text" role="tab" id="tab-text"
+              aria-controls="page-text" aria-selected="true">Text</button>
+      <button data-page="style" role="tab" id="tab-style"
+              aria-controls="page-style" aria-selected="false" tabindex="-1">Style</button>
+      <button data-page="ring" role="tab" id="tab-ring"
+              aria-controls="page-ring" aria-selected="false" tabindex="-1">Ring</button>
     </div>
 
     <div class="scroll">
       <!-- ---------------- text ---------------- -->
-      <div class="page on" id="page-text">
+      <div class="page on" id="page-text" role="tabpanel" aria-labelledby="tab-text">
         <label class="row"><span>Text <em>↵ new line · ⌘↵ apply</em></span>
           <textarea id="text" spellcheck="false" rows="2">Happy</textarea>
         </label>
@@ -456,7 +474,7 @@
       </div>
 
       <!-- ---------------- style ---------------- -->
-      <div class="page" id="page-style">
+      <div class="page" id="page-style" role="tabpanel" aria-labelledby="tab-style">
         <label class="row"><span>Build</span>
           <div class="seg" id="mode">
             <button data-v="raised" class="on">Raised</button>
@@ -492,7 +510,7 @@
       </div>
 
       <!-- ---------------- ring ---------------- -->
-      <div class="page" id="page-ring">
+      <div class="page" id="page-ring" role="tabpanel" aria-labelledby="tab-ring">
         <label class="chk on" id="ringwrap"><input type="checkbox" id="ring" checked> Keyring tab</label>
         <div class="row2">
           <label class="row"><span>Style</span>
