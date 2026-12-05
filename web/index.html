@@ -253,6 +253,10 @@
     cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
   }
   .vbtns button:hover { color: var(--fg); background: var(--panel3); }
+  /* The spin toggle is the one view button with state, so it needs its own
+     active look: `.primary` only matched `button.btn`, which these are not. */
+  .vbtns button.primary { background: var(--accent); color: var(--accentfg); }
+  .vbtns button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 
   .viewwrap { flex: 1; min-height: 0; position: relative; }
   canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }

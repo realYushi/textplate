@@ -675,15 +675,12 @@ const initUI = () => {
   });
 
   // view buttons
-  $("btnSpin").onclick = (e) => {
-    spin = !spin;
-    e.currentTarget.classList.toggle("primary", spin);
-    if (!spin) noteMovement();   // settle back to full resolution when stopped
-  };
+  $("btnSpin").onclick = () => setSpin(!spin);
   // The view presets re-frame, so they clear any pan as well: after panning to
   // inspect an end, "front" should show the whole piece centred, not the same
   // off-centre crop at a different angle.
   const setView = (az, el, z) => {
+    if (spin) setSpin(false);   // a preset is an explicit aim; keep it
     azimuth = az; elevation = el; zoom = z; panX = 0; panY = 0; dirty = true; noteMovement();
   };
   $("btnTop").onclick = () => setView(0, 90, zoom);
@@ -819,6 +816,19 @@ async function doBuild() {
 let dragging = false, lastX = 0, lastY = 0, sharpeningTimer = null;
 let panning = false;      // right-button drag (or two-finger scroll) moves the view
 
+/**
+ * Turn the turntable on or off, keeping the button's highlight in sync.
+ *
+ * Every path that changes the view goes through here rather than flipping `spin`
+ * directly, because the highlight is state, not decoration: leaving it lit while
+ * the spin is off tells the user the wrong thing about what the next click does.
+ */
+function setSpin(on) {
+  spin = on;
+  $("btnSpin").classList.toggle("primary", spin);
+  if (!spin) noteMovement();   // settle back to full resolution when stopped
+}
+
 // Panning is stored normalised (fraction of the viewport), so it has to be
 // divided by the canvas size in CSS pixels. That makes the drag 1:1 — the model
 // keeps up with the pointer regardless of window size — instead of a fixed
@@ -827,6 +837,10 @@ let panning = false;      // right-button drag (or two-finger scroll) moves the 
 cv.addEventListener("contextmenu", (e) => e.preventDefault());
 
 cv.addEventListener("pointerdown", (e) => {
+  // Touching the canvas takes over the camera, so the turntable stops. It does
+  // not resume on release: once you have aimed the model by hand, a spin
+  // restarting a moment later would undo the aim. Press the spin button again.
+  if (spin) setSpin(false);
   // Right button (2) or middle (1) pans. Left (0) orbits — the behaviour people
   // already have in their fingers.
   panning = e.button === 2 || e.button === 1;
@@ -876,6 +890,7 @@ cv.addEventListener("pointermove", (e) => {
 });
 cv.addEventListener("wheel", (e) => {
   e.preventDefault();
+  if (spin) setSpin(false);   // same rule as a drag: touching the view stops it
   reveal();
   // Shift+wheel pans for trackpad users, who have no right button; the deltaY
   // also carries the horizontal axis on a trackpad's two-finger scroll.
