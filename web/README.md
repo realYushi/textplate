@@ -139,12 +139,20 @@ slightly higher ambient so the underside of the plate does not go flat.
   so every derived quantity (the lug's outer radius, the fit reserve, the
   interpenetration between parts) stays consistent for free. The type-size
   slider is the type-only control, for when proportion is the point.
-- **The keyring hole does not scale by default** — it is the one dimension fixed
-  by something outside the print (the split ring), so shrinking the design until
-  the ring no longer fits is a failure a proportional scale would produce
-  silently. "Scale the hole too" is there for designs where proportion matters
-  more, and the overlay labels the hole with its diameter and "fixed" so the
-  exception is visible rather than discovered in the slicer.
+- **The keyring hole scales with the piece** — "make it bigger" means all of it.
+  It was off at first, on the reasoning that the hole is the one dimension fixed
+  by something outside the print (the split ring); true, but a split ring is a
+  standard loop and the hole only approaches it at the extremes, so refusing to
+  scale fought every normal resize to protect an unusual one. Un-tick "Scale the
+  hole with the piece" when the ring you own only just fits — the overlay then
+  labels the hole `hole 4.0 · fixed`, so the exception is visible on the canvas
+  rather than discovered in the slicer. Either way, a hole too small for a ring
+  and a wall too thin for a ring are both reported.
+- **Engraved mode inlays by default** — an engraved keychain with an empty
+  groove is a one-colour part with a shadow, and the point of engraving on a
+  multi-material printer is the second colour sitting flush in the groove.
+  `inlay: true` fills it with the text colour; turn it off for a single-filament
+  print.
 - **Size on the canvas** — the preview draws a dimension guide: the width along
   the footprint's long edge and the depth along the short one, each a dashed
   line outside the silhouette with its measurement in a chip. Both ends of the
