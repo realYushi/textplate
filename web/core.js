@@ -815,6 +815,13 @@ export const DEFAULTS = {
   // split ring), so shrinking the design until the ring no longer fits is a
   // failure that a proportional scale would produce silently.
   scaleHole: false,
+  // Which dimension the "exact size" control solves for. All three are just
+  // measures of the same piece, and all three are affine in the object scale, so
+  // the same two-probe solve works for each — the only thing that changes is
+  // which number is read back.
+  targetAxis: "w",
+  targetH: 0,
+  targetZ: 0,
   icon: "heart",
   iconSize: 11,
   iconColor: "#FFFFFF",
@@ -1200,8 +1207,16 @@ export function buildModel(cfg, font, opts = {}) {
   // Newton-ish passes converge without needing to know k and c. Overshoot is
   // corrected by ratio rather than by halving, because the fixed part (outline,
   // lug) is what makes the first step land short.
-  const target = out.cfg.targetWidth || 0;
-  if (target > 0 && Math.abs(out.info.plateW - target) > 0.01) {
+  const axis = out.cfg.targetAxis === "h" ? "h" : out.cfg.targetAxis === "z" ? "z" : "w";
+  const target = axis === "w" ? (out.cfg.targetWidth || 0)
+    : axis === "h" ? (out.cfg.targetH || 0)
+    : (out.cfg.targetZ || 0);
+  // Which number the solve is aiming at. Thickness and depth are affine in the
+  // object scale for the same reason width is, so nothing else changes.
+  const measure = axis === "h" ? (o) => o.info.plateH
+    : axis === "z" ? (o) => o.info.maxZ
+    : (o) => o.info.plateW;
+  if (target > 0 && Math.abs(measure(out) - target) > 0.01) {
     // SOLVE, do not iterate.
     //
     // w(b) is affine in the bias: w = k·b + c, where c is everything that does
@@ -1222,9 +1237,9 @@ export function buildModel(cfg, font, opts = {}) {
     const b0 = bias;   // capture BEFORE build() moves it: reading it after made
                        // the denominator zero and the solve produce NaN
     const build = (b) => { bias = b; return buildOnce(cfg, font, { ...opts, [chan]: b }); };
-    const w0 = out.info.plateW;
+    const w0 = measure(out);
     const b1 = b0 * 1.5;
-    const w1 = build(b1).info.plateW;
+    const w1 = measure(build(b1));
     const k = (w1 - w0) / (b1 - b0);
     if (k > 1e-9) {
       const c0 = w0 - k * b0;
@@ -1236,11 +1251,12 @@ export function buildModel(cfg, font, opts = {}) {
     // The corrective pass must multiply the bias that was actually APPLIED.
     // Reading it back out of `opts` reset the scale to 1 whenever the solve had
     // landed close, so a 120 mm request silently produced the 58 mm default.
-    if (Math.abs(out.info.plateW - target) > 0.01) {
-      out = build(Math.max(0.01, bias * (target / out.info.plateW)));
+    if (Math.abs(measure(out) - target) > 0.01) {
+      out = build(Math.max(0.01, bias * (target / measure(out))));
     }
-    if (Math.abs(out.info.plateW - target) > 0.05) {
-      out.warnings.push(`could not reach ${target} mm width (got ${out.info.plateW.toFixed(1)} mm)`);
+    if (Math.abs(measure(out) - target) > 0.05) {
+      const name = axis === "h" ? "depth" : axis === "z" ? "thickness" : "width";
+      out.warnings.push(`could not reach ${target} mm ${name} (got ${measure(out).toFixed(1)} mm)`);
     }
   }
   const max = (out.cfg.maxWidth || 0);

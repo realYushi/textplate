@@ -608,8 +608,11 @@ function syncSizeBar() {
     lastTargetInput = shown;
   }
   // A dashed underline means "this is the measured size, set a number to pin
-  // it"; solid means a target is being enforced.
-  field.classList.toggle("derived", !cfg.targetWidth);
+  // it"; solid means a target is being enforced ON THAT AXIS.
+  const axis = cfg.targetAxis || "w";
+  field.classList.toggle("derived", axis !== "w" || !cfg.targetWidth);
+  $("dimH").classList.toggle("pinned", axis === "h" && cfg.targetH > 0);
+  $("dimZ").classList.toggle("pinned", axis === "z" && cfg.targetZ > 0);
   $("scaleholerow")?.classList.toggle("off", !(cfg.targetWidth > 0 || Math.abs(cfg.scale - 1) > 1e-6));
   // The buttons work on whole millimetres from the measured width.
   $("sizeDown").disabled = w <= 6;
@@ -627,8 +630,26 @@ function clearTargetOnManualSize() {
 }
 
 function setTargetWidth(mm) {
+  setTarget("w", mm);
+}
+
+/**
+ * Pin one dimension to an exact value.
+ *
+ * All three dimensions are measures of the same uniformly scaled piece, so
+ * setting ANY of them fixes the object scale and therefore the other two — the
+ * aspect ratio is preserved by construction rather than by recomputing it. Which
+ * one is being enforced is kept in `cfg.targetAxis`, because after a build the
+ * panel has to know which number it may overwrite and which ones it must report
+ * as results.
+ */
+function setTarget(axis, mm) {
   const v = Math.max(0, Math.min(300, Number(mm) || 0));
-  cfg.targetWidth = v > 0 ? Math.round(v * 10) / 10 : 0;
+  const r = v > 0 ? Math.round(v * 10) / 10 : 0;
+  cfg.targetAxis = axis;
+  cfg.targetWidth = axis === "w" ? r : 0;
+  cfg.targetH = axis === "h" ? r : 0;
+  cfg.targetZ = axis === "z" ? r : 0;
   interacting = false;
   pinFit();          // a size change is exactly what must stay visible
   sizeGesture = true;
@@ -1365,7 +1386,69 @@ const touches = new Map();
 cv.addEventListener("pointerdown", (e) => touches.set(e.pointerId, e));
 cv.addEventListener("pointerup", (e) => touches.delete(e.pointerId));
 
-cv.addEventListener("dblclick", () => {
+/**
+ * Open the inline editor for one dimension, positioned over its chip.
+ *
+ * Double-clicking a dimension is the direct way to say "make it exactly this",
+ * and it is the same gesture as double-clicking to reset the view — so the reset
+ * moved to the empty part of the stage. Priority goes to the number, because a
+ * chip is a label you are aiming at and empty space is not.
+ */
+function openDimEditor(axis, at) {
+  const box = $("dimedit"), input = $("diminput");
+  if (!box || !input) return;
+  const r = cv.getBoundingClientRect();
+  const px = at ? at.x : lastGuide ? lastGuide.w / 2 : r.width / 2;
+  const py = at ? at.y : lastGuide ? lastGuide.h / 2 : r.height / 2;
+  const cur = axis === "h" ? model.info.plateH
+    : axis === "z" ? model.info.maxZ
+    : model.info.plateW;
+  editingAxis = axis;
+  input.value = cur.toFixed(1);
+  box.hidden = false;
+  // measure after unhiding: the element has no width while hidden
+  const bw = box.offsetWidth || 100;
+  box.style.left = Math.min(Math.max(px - bw / 2, 4), r.width - bw - 4) + "px";
+  box.style.top = Math.min(Math.max(py - 32, 4), r.height - 30) + "px";
+  input.focus();
+  input.select();
+}
+let editingAxis = null;
+
+function closeDimEditor(commit) {
+  const box = $("dimedit"), input = $("diminput");
+  if (!box || box.hidden) return;
+  box.hidden = true;
+  const axis = editingAxis;
+  editingAxis = null;
+  if (!commit || !axis) return;
+  const v = Number(input.value);
+  if (!(v > 0)) return;
+  setTarget(axis, v);
+}
+// The bar's readouts are the same numbers as the canvas chips, so they open the
+// same editor — anchored at the readout instead of at a chip.
+for (const [id, axis] of [["dimH", "h"], ["dimZ", "z"]]) {
+  const el = $(id);
+  if (el) el.addEventListener("dblclick", () => openDimEditor(axis, null));
+}
+$("dimedit").addEventListener("submit", (e) => { e.preventDefault(); closeDimEditor(true); });
+$("diminput").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); closeDimEditor(false); }
+});
+$("diminput").addEventListener("blur", () => closeDimEditor(true));
+
+cv.addEventListener("dblclick", (e) => {
+  // A double-click ON a dimension number edits it; on empty stage it resets the
+  // view, as before.
+  const r = cv.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bestD = 16;
+  for (const d of dimHit) {
+    const dd = Math.hypot(d.x - x, d.y - y);
+    if (dd < bestD) { bestD = dd; best = d; }
+  }
+  if (best) { openDimEditor(best.axis, best); return; }
   azimuth = 20; elevation = 26; zoom = 1; panX = 0; panY = 0;
   releaseFit();
   dirty = true;
@@ -1523,6 +1606,9 @@ function frame(now) {
 const ov = $("ov");
 const octx = ov.getContext("2d");
 let ovW = 0, ovH = 0;
+// Where each dimension chip ended up, so a double-click can open the editor for
+// the number the pointer is actually on.
+const dimHit = [];
 
 function resizeOverlay() {
   // Backing store at device resolution, but ALL geometry below is in CSS
@@ -1599,10 +1685,22 @@ function guideScreen(cssW, cssH) {
   // left edge. Both ends of a line must come from the SAME face: an earlier
   // version measured depth from `bl` (bottom) to `tl` (top), which drew a
   // diagonal across the model rather than a dimension.
+  // The footprint itself, as a closed quad on the bottom face: bl, br, tr, tl.
+  // Dragging scales this outline, which is how BOTH dimensions announce
+  // themselves — a stretched width line alone says nothing about depth.
   return {
     bl: lo[0], br: lo[1], tl: hi[2], tr: hi[3],
     dl: hi[0], dtl: hi[2],
+    // TOP face, not bottom: the bottom quad's far edge projects ABOVE the
+    // piece (the camera looks down), so a footprint rectangle drawn there puts
+    // a dashed line across the top of the model. The top quad hugs the plate.
+    quad: [hi[0], hi[1], hi[3], hi[2]],
     all: res.hull,
+    // The WORLD corners too. The thickness bar needs one of them to project a
+    // second point (the same corner at z = 0), and passing the already-projected
+    // screen position back in as a world coordinate is how it ended up drawing a
+    // line from (3246, -7529).
+    world: gp,
     fit: res.fit, w: cssW, h: cssH, fitUnits: res.fitUnits,
   };
 }
@@ -1615,7 +1713,7 @@ function guideScreen(cssW, cssH) {
  * two end points are slid onto that line. Returns the segment plus its outward
  * normal, which the drag also uses.
  */
-function dimLine(p1, p2, all, off, bounds) {
+function dimLine(p1, p2, all, off, bounds, clearHull = true) {
   let dx = p2.x - p1.x, dy = p2.y - p1.y;
   const len = Math.hypot(dx, dy) || 1;
   dx /= len; dy /= len;
@@ -1638,10 +1736,23 @@ function dimLine(p1, p2, all, off, bounds) {
   // edge it measures. Sizing each end against its own nearest corners let the
   // two ends sit at different distances, and the segment then sagged back
   // across the piece in the middle.
-  let far = -Infinity;
-  for (const q of all) { const t = q.x * nx + q.y * ny; if (t > far) far = t; }
-  const d1 = far - (p1.x * nx + p1.y * ny) + off;
-  const d2 = far - (p2.x * nx + p2.y * ny) + off;
+  // `clearHull`: push past the OUTERMOST projected vertex, so the line cannot
+  // cross the text bumps. Right for the long width edge; wrong for a short side
+  // edge, where the hull's far corner is most of the canvas away and the line
+  // ends up as a diagonal through empty space.
+  // Both ends must move by the SAME distance along the normal, or the segment
+  // stops being parallel to the edge it measures. Projecting each end onto a
+  // shared `far` and then adding `off` does NOT do that when the two ends sit at
+  // different projections — the difference is exactly what tilts the line, which
+  // is how the depth line became a diagonal to the corner of the canvas.
+  let d1 = off, d2 = off;
+  if (clearHull) {
+    let far = -Infinity;
+    for (const q of all) { const t = q.x * nx + q.y * ny; if (t > far) far = t; }
+    far += off;
+    d1 = far - (p1.x * nx + p1.y * ny);
+    d2 = far - (p2.x * nx + p2.y * ny);
+  }
   let a = { x: p1.x + nx * d1, y: p1.y + ny * d1 };
   let c = { x: p2.x + nx * d2, y: p2.y + ny * d2 };
   // On a short viewport there is no room outside the piece: the renderer fits
@@ -1669,6 +1780,7 @@ function drawOverlay() {
   octx.setTransform(1, 0, 0, 1, 0, 0);
   octx.clearRect(0, 0, ov.width, ov.height);
   lastGuide = guideScreen(cssW, cssH);
+  dimHit.length = 0;   // rebuilt every frame; it is only read on a click
   if (!lastGuide || emptyModel) return;
   const { bl, br, tl } = lastGuide;
   // Two ends of the width edge. Drawn as an L of dimension lines outside the
@@ -1701,17 +1813,64 @@ function drawOverlay() {
     wc = { x: mx2 + (W.c.x - mx2) * k, y: my2 + (W.c.y - my2) * k };
     wLabel = sizeDragging.value;
   }
+  // ---- the footprint outline.
+  // Drawn as a closed rectangle on the bottom face, and stretched along with the
+  // width line during a drag. The width line shows one axis; without the
+  // rectangle you cannot tell whether the depth grew too, which is the whole
+  // question when scaling a 2D-ish part uniformly.
+  const k = sizeDragging && sizeDragging.value ? sizeDragging.value / sizeDragging.startW : 1;
+  const qm = quadMid(lastGuide.quad);
+  const quad = lastGuide.quad.map((p) => ({
+    x: qm.x + (p.x - qm.x) * k,
+    y: qm.y + (p.y - qm.y) * k,
+  }));
+  octx.save();
+  octx.setLineDash([5, 4]);
+  octx.strokeStyle = halo; octx.lineWidth = 2.5;
+  outlineQuad(octx, quad);
+  octx.strokeStyle = ink; octx.lineWidth = 1;
+  outlineQuad(octx, quad);
+  octx.restore();
+
   lineDashed(octx, wa, wc, halo, 2.5);
   lineDashed(octx, wa, wc, ink, 1);
   tick(octx, bl, wa, ink); tick(octx, br, wc, ink);
   chip(octx, (wa.x + wc.x) / 2, (wa.y + wc.y) / 2, wLabel.toFixed(1) + " mm", dpr);
+  dimHit.push({ axis: "w", x: (wa.x + wc.x) / 2, y: (wa.y + wc.y) / 2 });
 
   // ---- depth (the other footprint axis)
-  const D = dimLine(lastGuide.dl, lastGuide.dtl, lastGuide.all, off, vb);
+  //
+  // Placed by hand instead of through `dimLine`, for the same reason as the
+  // thickness bar: `dimLine` aims a full-length line at the far corner of the
+  // canvas when it has to clear the whole silhouette, which for this short edge
+  // produced a diagonal from (3246, -7529) — off-canvas in both axes.
+  const D = (() => {
+    const p1 = lastGuide.dl, p2 = lastGuide.dtl;
+    const dx = p2.x - p1.x, dy = p2.y - p1.y;
+    const L = Math.hypot(dx, dy) || 1;
+    let nx = -dy / L, ny = dx / L;
+    const cm = quadMid(lastGuide.quad);
+    if ((cm.x - p1.x) * nx + (cm.y - p1.y) * ny > 0) { nx = -nx; ny = -ny; }
+    // Clear the quad's own extent along the normal, then step out.
+    let farD = -Infinity;
+    for (const q of lastGuide.quad) {
+      const t = q.x * nx + q.y * ny;
+      if (t > farD) farD = t;
+    }
+    const d = farD - Math.max(p1.x * nx + p1.y * ny, p2.x * nx + p2.y * ny) + off;
+    return { a: { x: p1.x + nx * d, y: p1.y + ny * d },
+             c: { x: p2.x + nx * d, y: p2.y + ny * d } };
+  })();
   lineDashed(octx, D.a, D.c, halo, 2.5);
   lineDashed(octx, D.a, D.c, ink, 1);
   tick(octx, lastGuide.dl, D.a, ink); tick(octx, lastGuide.dtl, D.c, ink);
-  chip(octx, (D.a.x + D.c.x) / 2, (D.a.y + D.c.y) / 2, model.info.plateH.toFixed(1) + " mm", dpr);
+  // Depth follows the same factor as the width: a uniform scale changes both,
+  // and showing the old number next to a stretched rectangle would be a lie.
+  const hLabel = sizeDragging && sizeDragging.value
+    ? model.info.plateH * k
+    : model.info.plateH;
+  chip(octx, (D.a.x + D.c.x) / 2, (D.a.y + D.c.y) / 2, hLabel.toFixed(1) + " mm", dpr);
+  dimHit.push({ axis: "h", x: (D.a.x + D.c.x) / 2, y: (D.a.y + D.c.y) / 2 });
 
   // ---- the keyring hole: the one dimension the scale does NOT move
   // It is labelled because it is the number that has to match a real object (the
@@ -1764,8 +1923,57 @@ function drawOverlay() {
     }
   }
 
+  // ---- thickness, as a short bar beside the near-left vertical edge.
+  //
+  // Drawn by hand rather than through `dimLine`: `dimLine` pushes a line clear
+  // of the WHOLE silhouette, which for a 3.8 mm edge means landing hundreds of
+  // pixels away (measured at x = 3773 for a canvas 1196 px wide). A thickness
+  // bar only has to clear its own edge.
+  {
+    const th = sizeDragging && sizeDragging.value ? model.info.maxZ * k : model.info.maxZ;
+    const corner = lastGuide.world[0];   // world-space top corner (lo0, lo1, hi2)
+    const base = screenGuide(scene, [[corner[0], corner[1], scene.bounds.lo2]], {
+      width: lastGuide.w, height: lastGuide.h, azimuth, elevation, zoom, panX, panY,
+      fitUnits: lastGuide.fitUnits,
+    });
+    if (base.ok) {
+      const lo = base.pts[0];
+      const hi = lastGuide.quad[0];
+      const dx = hi.x - lo.x, dy = hi.y - lo.y;
+      const L = Math.hypot(dx, dy) || 1;
+      if (L > 5) {
+        // outward = away from the projected centre of the footprint
+        const cm = quadMid(lastGuide.quad);
+        let nx = -dy / L, ny = dx / L;
+        if ((cm.x - lo.x) * nx + (cm.y - lo.y) * ny > 0) { nx = -nx; ny = -ny; }
+        const d = 16;
+        const a = { x: lo.x + nx * d, y: lo.y + ny * d };
+        const c = { x: hi.x + nx * d, y: hi.y + ny * d };
+        lineDashed(octx, a, c, halo, 2.5);
+        lineDashed(octx, a, c, ink, 1);
+        tick(octx, lo, a, ink); tick(octx, hi, c, ink);
+        // Label sits beside the OUTER end, not on the midpoint: a 3.8 mm bar is
+        // too short for a chip across it.
+        // Clamped: the near-left edge sits close to the canvas boundary, so an
+        // unclamped label was cut in half ("2 mm" for 3.2 mm).
+        const lx = Math.min(Math.max(c.x + nx * 34, 26), lastGuide.w - 26);
+        const ly = Math.min(Math.max(c.y + ny * 34, 12), lastGuide.h - 12);
+        chip(octx, lx, ly, th.toFixed(1) + " mm", dpr);
+        dimHit.push({ axis: "z", x: lx, y: ly });
+      }
+    }
+  }
+
   // ---- resize grips at both ends of the width line
   for (const p of [wa, wc]) grip(octx, p, ink, sizeDragging ? 1 : 0.85);
+
+  // Test hook: the chips a double-click can open, in client coordinates. The
+  // chips and the click handler can only be verified together if a harness can
+  // ask where they ended up.
+  window.__kgChips = () => {
+    const r = cv.getBoundingClientRect();
+    return dimHit.map((d) => ({ axis: d.axis, x: Math.round(r.left + d.x), y: Math.round(r.top + d.y) }));
+  };
 
   // Test hook: the grips and the overlay that draws them can only be verified
   // together if a harness can ask where they ended up.
@@ -1773,6 +1981,19 @@ function drawOverlay() {
     const r = cv.getBoundingClientRect();
     return [wa, wc].map((p) => ({ x: Math.round(r.left + p.x), y: Math.round(r.top + p.y) }));
   };
+}
+
+function quadMid(q) {
+  return { x: q.reduce((a, p) => a + p.x, 0) / q.length,
+           y: q.reduce((a, p) => a + p.y, 0) / q.length };
+}
+
+function outlineQuad(ctx, q) {
+  ctx.beginPath();
+  ctx.moveTo(q[0].x, q[0].y);
+  for (let i = 1; i < q.length; i++) ctx.lineTo(q[i].x, q[i].y);
+  ctx.closePath();
+  ctx.stroke();
 }
 
 function note(ctx, x, y, text, ink, dpr) {

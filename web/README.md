@@ -152,6 +152,13 @@ slightly higher ambient so the underside of the plate does not go flat.
   in the size bar. The guide uses the renderer's own projection — a second,
   plausible-looking projection would agree at the default angle and drift at
   others, which reads as "the handle is not where I grabbed it".
+- **All three dimensions, on the canvas and editable** — width, depth and
+  thickness each get a dashed dimension line and a chip. Double-click any chip
+  (on the canvas, or the `20.4 mm` / `3.8 mm` readouts in the top bar) and type
+  an exact value; the other two follow, because they are measures of the same
+  uniformly scaled piece. The footprint rectangle is drawn as well — the width
+  line alone answers "how long is it", not "how much did the depth grow", which
+  is the actual question when scaling a flat part.
 - **Exact width** — the size bar takes a target width in millimetres and hits
   it in both directions (`48` shrinks or grows the piece to exactly 48.0 mm),
   with − / + buttons and `⌥←` / `⌥→` for whole-millimetre tuning. That is a
