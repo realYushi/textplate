@@ -14,7 +14,7 @@
  */
 import {
   DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
-  toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, makeIcon, iconText, hasEmoji,
+  toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, hasEmoji,
   PLACEHOLDER_TEXT,
 } from "./core.js";
 
@@ -397,235 +397,20 @@ const bindText = (id, key) => {
  * buried — and a text box cannot show what the font will actually resolve.
  * Insertion happens at the caret so it composes with typing.
  */
-const EMOJI_SETS = [
-  "😀 😍 🥳 😎 🤩 🥰 😴 🤔 🫠 😭 😡 🤯 🙃 🥺 😇",
-  "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💖 💔 ✨ ⭐ 🌟 🔥 🎈 🎁",
-  "🎂 🎉 🎊 🍰 🎄 🎃 🌈 ☀️ 🌙 ⚡ ❄️ 🌸 🌻 🍀 🍕 🦄",
-  "👍 👎 ✌️ 🤞 👏 🙌 💪 🤙 🫶 🙏 👀 🧠 🫀 🦷 🦴 👶",
-  "🐶 🐱 🐭 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧",
-  "🦄 🐝 🦋 🐢 🐙 🦈 🐬 🐳 🦖 🐉 🦕 🐿️ 🦔 🐦 🐤 🦉",
-  "🚗 🚕 🚲 🛵 ✈️ 🚀 🛸 ⛵ 🚂 🚁 🛹 🏍️ 🚜 🚑 🚒 🚓",
-  "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏓 🎳 🎯 🎮 🕹️ 🎲 🎸 🎹 🥁 🎺",
-  "🏠 🏰 🗼 🗻 🏔️ 🌋 🏖️ 🏝️ 🌲 🌴 🌵 🍄 🌍 🗺️ 🧭 🕰️",
-  "💡 📚 ✏️ 📐 🔧 🔨 ⚙️ 🔬 🔭 💻 📱 ⌨️ 🎧 📷 🎬 🖌️",
-];
-
 /**
- * The single picker, whose CONTENTS follow the target switch.
+ * Set the icon from a pasted emoji.
  *
- * One grid in one place beats two grids side by side: the switch says what a
- * tap does, and the tiles show what it can do it with. In text mode that is the
- * curated emoji palette; in icon mode it is the icon presets, drawn from the
- * same outlines the model prints.
+ * There is deliberately no built-in icon set and no emoji grid here. Every
+ * platform already ships an emoji picker (Ctrl+Cmd+Space on macOS, Win+. on
+ * Windows), emojipedia is one link away for browsing, and a hand-maintained
+ * grid could only ever offer a fraction of the 3781 sequences the bundled font
+ * can draw. A text field accepts all of them, including ones a grid would have
+ * needed code to know about.
  */
-async function buildEmojiPicker() {
-  const wrap = $("emojipick");
-  if (!wrap) return;
-  if (!emojiFont) {
-    try {
-      emojiFont = await loadFont(EMOJI_FONT);
-      ICONS._font = emojiFont;
-    } catch { /* tiles fall back to text glyphs */ }
-  }
-  iconPicker = wrap;                 // one element serves both roles
-  renderPalette();
-}
-
-function renderPalette() {
-  const wrap = $("emojipick");
-  if (!wrap) return;
-  wrap.innerHTML = "";
-  if (emojiTarget === "icon") {
-    wrap.classList.add("iconpick");
-    for (const name of ["none", ...ICONS.presets]) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "iconbtn" + (cfg.icon === name ? " on" : "");
-      b.dataset.v = name;
-      b.title = name === "none" ? "no icon" : iconText(name);
-      if (name === "none") b.textContent = "\u2205";
-      else b.innerHTML = iconPreviewSvg(iconText(name));
-      b.onclick = () => setIcon(name);
-      wrap.appendChild(b);
-    }
-    return;
-  }
-  wrap.classList.remove("iconpick");
-  for (const ch of EMOJI_SETS.join(" ").split(" ").filter(Boolean)) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = ch;
-    b.title = ch;
-    b.onclick = () => insertEmoji(ch);
-    wrap.appendChild(b);
-  }
-}
-
-/**
- * Where an emoji goes.
- *
- * Two adjacent grids with different destinations and no label was the whole
- * complaint: both looked like "an emoji picker", so tapping one sometimes
- * appended to the text and sometimes replaced the icon. One grid plus this
- * switch means the destination is chosen before the tap, and the header text
- * restates it in words.
- */
-let emojiTarget = "text";
-
-function setEmojiTarget(target, save = true) {
-  emojiTarget = target === "icon" ? "icon" : "text";
-  document.body.classList.toggle("icontarget", emojiTarget === "icon");
-  for (const b of $("emojitarget").children) {
-    const on = b.dataset.v === emojiTarget;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  const hint = $("emojihint");
-  if (hint) {
-    hint.textContent = emojiTarget === "icon"
-      ? "Taps replace the icon. Only one emoji."
-      : "Taps add to the text at the caret.";
-  }
-  // The field's placeholder has to agree with what a tap does, too.
-  const box = $("emojicustom");
-  if (box) box.placeholder = emojiTarget === "icon" ? "or type an icon emoji…" : "or type an emoji…";
-  if (typeof renderPalette === "function" && $("emojipick")) renderPalette();
-  updateIconCurrent();
-  if (save) { try { localStorage.setItem("keygen.emojitarget", emojiTarget); } catch { /* private mode */ } }
-}
-
-/** One line saying what the icon currently is, since the grid can be scrolled. */
-function updateIconCurrent() {
-  const el = $("iconcurrent");
-  if (!el) return;
-  const on = cfg.icon && cfg.icon !== "none";
-  // In icon mode the grid already shows the selection, so the line only adds
-  // the NAME of the choice (the tiles are drawings). In text mode it is the
-  // only place the icon is named at all.
-  el.hidden = !on;
-  if (on) el.textContent = `Icon: ${iconText(cfg.icon)}${emojiTarget === "icon" ? "" : " (switch to \u201cas icon\u201d to change)"}`;
-}
-
-/** Put one emoji where the switch says it belongs. */
-function placeEmoji(ch) {
-  if (emojiTarget === "icon") {
-    setIcon(ch);
-  } else {
-    insertEmoji(ch);
-  }
-}
-
-/** Set the icon from any path (a tile, a typed emoji, the random button). */
 function setIcon(v) {
-  cfg.icon = v || "none";
-  if (iconPicker) {
-    [...iconPicker.children].forEach((x) => x.classList.toggle("on", x.dataset.v === cfg.icon));
-  }
-  updateIconCurrent();
+  cfg.icon = (v || "").trim() || "none";
   syncIconDependent();
   scheduleBuild(false, 0);
-}
-
-/**
- * Every emoji the bundled font can actually draw, harvested from its cmap.
- *
- * The 159 tiles above are a curated palette; "random" should not be limited to
- * them, so the pool is built from the font itself. Ranges cover emoji,
- * dingbats and symbols — the blocks Noto Emoji populates. The 2190-21FF arrow
- * block is deliberately excluded: those are directional glyphs meant to sit in
- * running text, and they read as noise on a keychain.
- * Skin-tone modifiers, variation selectors, ZWJ and tag characters are skipped
- * because they are fragments of a sequence, never a standalone glyph, and
- * regional indicators are skipped for the same reason (a single one draws as a
- * letter box; they are only meaningful as a pair).
- */
-const POOL_RANGES = [[0x1f000, 0x1faff], [0x2600, 0x27bf], [0x2b00, 0x2bff]];
-
-let emojiPool = null;
-
-function buildEmojiPool() {
-  if (emojiPool) return emojiPool;
-  // Do NOT cache an empty result: on a cold start the emoji font may still be
-  // loading, and caching [] would make the button dead for the whole session.
-  if (!emojiFont || !emojiFont.tables.cmap) return [];
-  const map = emojiFont.tables.cmap.glyphIndexMap || {};
-  const isFragment = (n) =>
-    n === 0x200d || (n >= 0xfe00 && n <= 0xfe0f) || (n >= 0x1f3fb && n <= 0x1f3ff) ||
-    (n >= 0x1f1e6 && n <= 0x1f1ff) || (n >= 0xe0020 && n <= 0xe007f);
-  const pool = [];
-  for (const key of Object.keys(map)) {
-    const n = +key;
-    if (!map[n] || isFragment(n)) continue;
-    if (!POOL_RANGES.some(([a, z]) => n >= a && n <= z)) continue;
-    pool.push(String.fromCodePoint(n));
-  }
-  if (pool.length) emojiPool = pool;
-  return pool;
-}
-
-/** Insert a random emoji from the font, avoiding an immediate repeat. */
-function randomEmoji() {
-  const pool = buildEmojiPool();
-  if (!pool.length) return;
-  let ch = pool[Math.floor(Math.random() * pool.length)];
-  if (pool.length > 1 && ch === lastRandom) {
-    ch = pool[(pool.indexOf(ch) + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length];
-  }
-  lastRandom = ch;
-  if (emojiTarget === "icon") { setIcon(ch); flashRandom(ch); return; }
-  insertEmoji(ch, true);
-}
-
-let lastRandom = null;
-
-function insertEmoji(ch, flash = false) {
-  const ta = $("text");
-  // An unfocused textarea reports selectionStart 0, so a click on the palette
-  // would silently prepend to the text. Append instead unless the caret is
-  // really inside the field.
-  const focused = document.activeElement === ta;
-  const at = ta.value.length;
-  const start = focused ? (ta.selectionStart ?? at) : at;
-  const end = focused ? (ta.selectionEnd ?? at) : at;
-  ta.value = ta.value.slice(0, start) + ch + ta.value.slice(end);
-  const caret = start + ch.length;
-  ta.focus();
-  ta.setSelectionRange(caret, caret);
-  cfg.text = ta.value;
-  interacting = false;
-  scheduleBuild(false, 0);
-  if (flash) flashRandom(ch);
-}
-
-/** A random pick is easy to miss in a wall of emoji, so the button says what it chose. */
-function flashRandom(ch) {
-  const btn = $("btnRandom");
-  if (!btn) return;
-  btn.classList.remove("picked");
-  void btn.offsetWidth;                     // restart the animation
-  btn.classList.add("picked");
-  btn.title = `random emoji (R) — last: ${ch}`;
-}
-
-/* ------------------------------------------------------------ icon picker */
-
-let iconPicker = null;
-
-/**
- * Render a tile from the SAME 2D geometry the model uses, so the picker can
- * never disagree with the printed shape.
- */
-function iconPreviewSvg(text) {
-  let polys;
-  try {
-    polys = makeIcon(text, 1, emojiFont);
-  } catch {
-    return `<span class="iconface"></span>`;
-  }
-  const d = polys.map((g) => g.map((r) =>
-    "M" + r.map(([x, y]) => `${x.toFixed(3)},${(-y).toFixed(3)}`).join("L") + "Z").join("")).join("");
-  // non-zero: emoji outlines overlap, and even-odd would hollow them out
-  return `<svg viewBox="-0.62 -0.62 1.24 1.24" aria-hidden="true"><path d="${d}" fill-rule="nonzero"/></svg>`;
 }
 
 /* ----------------------------------------------------------- view helpers */
@@ -718,40 +503,31 @@ const initUI = () => {
   bindSeg("align", "align");
   bindCheck("uppercase", "uppercase");
 
-  buildEmojiPicker();
-  $("emojitarget").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-v]");
-    if (b) setEmojiTarget(b.dataset.v);
-  });
-  try {
-    const saved = localStorage.getItem("keygen.emojitarget");
-    if (saved === "icon" || saved === "text") emojiTarget = saved;
-  } catch { /* private mode */ }
-  setEmojiTarget(emojiTarget, false);
-  $("btnRandom").onclick = () => randomEmoji();
-  addEventListener("keydown", (e) => {
-    if (e.key !== "r" && e.key !== "R") return;
-    const t = e.target;
-    if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;  // don't hijack typing
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    randomEmoji();
-  });
-  const custom = $("emojicustom");
-  if (custom) {
-    custom.value = iconText(cfg.icon) !== cfg.icon ? "" : cfg.icon;
-    custom.addEventListener("input", () => {
-      const v = custom.value.trim();
-      // Typing goes to the same place a tap does, so the two cannot disagree.
-      if (emojiTarget === "icon") {
-        setIcon(v || "none");
-        return;
-      }
-      // Text target: treat the box as "insert this into the text now", which is
-      // what someone typing here while the switch says "into text" means.
-      insertEmoji(v);
-      custom.value = "";
+  // The icon is one text field. Typing or pasting an emoji sets it; the clear
+  // button appears only when there is something to clear.
+  const iconText_ = $("icontext");
+  const iconClear = $("iconclear");
+  if (iconText_) {
+    // Show the RESOLVED glyph: an older saved config or the default carries the
+    // preset name ("heart"), and showing that word in an emoji field would look
+    // like the field was broken rather than showing the ♥ it actually draws.
+    iconText_.value = cfg.icon && cfg.icon !== "none" ? iconText(cfg.icon) : "";
+    const syncClear = () => { if (iconClear) iconClear.hidden = !iconText_.value.trim(); };
+    syncClear();
+    iconText_.addEventListener("input", () => {
+      setIcon(iconText_.value);
+      syncClear();
     });
-    custom.addEventListener("change", () => { interacting = false; scheduleBuild(false, 0); });
+    // `change` is what runs the full build with the thin-stroke probes.
+    iconText_.addEventListener("change", () => { interacting = false; scheduleBuild(false, 0); });
+  }
+  if (iconClear) {
+    iconClear.onclick = () => {
+      if (iconText_) iconText_.value = "";
+      iconClear.hidden = true;
+      setIcon("");
+      if (iconText_) iconText_.focus();
+    };
   }
   bindRange("iconSize", "iconSize", (v) => v.toFixed(1) + " mm");
   bindSelect("iconSide", "iconSide");

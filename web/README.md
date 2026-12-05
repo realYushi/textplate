@@ -37,13 +37,15 @@ Advanced. The choice is remembered between visits.
 
 ## Emoji and icons
 
-One picker, one target. The **into text / as icon** switch above the grid says
-where a tap goes, and the grid itself changes to match: "into text" shows the
-159-tile emoji palette, "as icon" shows the icon presets drawn from the same
-outlines the model prints. The line under the grid names the current icon.
+There is no built-in picker. Emoji go straight into the text box — from the
+system picker (Ctrl+Cmd+Space on macOS, Win+. on Windows) or by pasting — and
+the **Icon** field takes any single emoji the same way. [emojipedia.org](https://emojipedia.org)
+is linked under the field for browsing.
 
-Type or paste any emoji — the palette under the text box inserts one at the
-caret, and the OS emoji picker works too. All **3781 fully-qualified sequences**
+The bundled font resolves all 3781 fully-qualified sequences, so anything you
+can copy is something the model can print; a hand-maintained grid could only
+ever have offered a fraction of that, and two adjacent grids with different
+destinations is what made the old panel confusing. All **3781 fully-qualified sequences**
 in Unicode 16.0 render (verified against `emoji-test.txt`): ZWJ families, flags,
 keycaps, skin tones and hair variants all resolve to the single glyph the font
 intends, so `👨‍👩‍👧` is one shape rather than five people in a row.

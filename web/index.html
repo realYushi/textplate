@@ -123,32 +123,22 @@
   .modeseg button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   body.adv .brand div:first-of-type span { display: none; }
 
-  /* ------------------------------------------------- emoji target switch
-   * Two grids of emoji used to sit next to each other with different
-   * destinations and no way to tell them apart. This is the one control that
-   * says where a tap goes, so it gets to sit in the section header. */
-  .targetseg {
-    display: flex; gap: 2px; background: var(--panel2);
-    border: 1px solid var(--line); border-radius: 6px; padding: 2px; margin-left: auto;
+  /* ------------------------------------------------------- icon text field
+   * One text box replaced the palette and the icon grid: any pasted emoji is
+   * accepted, so there is nothing to keep in sync with the font. */
+  .inputrow { display: flex; gap: 6px; align-items: center; }
+  .inputrow input[type="text"] { flex: 1; min-width: 0; }
+  .clearbtn {
+    flex: none; width: 26px; height: 26px; padding: 0; border-radius: 6px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--dim);
+    font: inherit; font-size: 15px; line-height: 1; cursor: pointer;
+    transition: color .12s, border-color .12s, background .12s;
   }
-  .targetseg button {
-    background: none; border: 0; color: var(--dim); font: inherit; font-size: 10px;
-    font-weight: 600; padding: 3px 7px; border-radius: 4px; cursor: pointer;
-    white-space: nowrap; transition: color .12s, background .12s;
-  }
-  .targetseg button:hover { color: var(--fg); }
-  .targetseg button.on { background: var(--accent); color: var(--accentfg); }
+  .clearbtn:hover { color: var(--fg); border-color: var(--line2); background: var(--panel3); }
+  .note a { color: var(--accent); text-decoration: none; border-bottom: 1px solid transparent; }
+  .note a:hover { border-bottom-color: currentColor; }
+
   /* "as icon" mode: the palette stops looking like a text tool */
-  /* The same element carries both grids, so the icon layout has to win by
-     specificity rather than by source order. */
-  .emojipick.iconpick { grid-template-columns: repeat(5, 1fr); gap: 6px; }
-  .emojipick.iconpick > button {
-    aspect-ratio: 1; display: grid; place-items: center; padding: 7px;
-    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
-    color: var(--dim2); transition: border-color .12s, background .12s;
-  }
-  .emojipick.iconpick > button:hover { border-color: var(--line2); background: var(--panel3); color: var(--dim); }
-  .emojipick.iconpick > button.on { border-color: var(--accent); background: var(--iconon); color: var(--accent); }
   @keyframes fade { from { opacity: .5; transform: translateY(-2px); } }
 
   label.row { display: block; margin: 0 0 12px; }
@@ -228,59 +218,6 @@
   .filebtn:active { transform: scale(.995); }
   .visually-hidden:focus-visible + .filebtn,
   .filebtn:focus-visible { border-color: var(--accent); outline: 2px solid var(--iconon); outline-offset: 1px; }
-
-  .iconpick {
-    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 12px;
-  }
-  .iconbtn {
-    aspect-ratio: 1; display: grid; place-items: center; padding: 7px;
-    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
-    cursor: pointer; color: var(--dim2); transition: border-color .12s, background .12s;
-  }
-  .iconbtn:hover { border-color: var(--line2); background: var(--panel3); color: var(--dim); }
-  .iconbtn.on { border-color: var(--accent); background: var(--iconon); color: var(--accent); }
-  .iconbtn svg { width: 100%; height: 100%; display: block; }
-  .iconbtn svg path { fill: currentColor; }
-  .iconbtn[data-v="none"] { font-size: 15px; font-weight: 600; }
-
-  .emojiscroll {
-    max-height: 132px; overflow-y: auto; overscroll-behavior: contain;
-    /* the bottom fade is a mask, so the scrollbar stays crisp */
-    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 18px), transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 18px), transparent 100%);
-    padding-right: 2px;
-  }
-  .emojiscroll::-webkit-scrollbar { width: 8px; }
-  .emojiscroll::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 9px; border: 2px solid var(--panel); }
-  .emojiscroll::-webkit-scrollbar-thumb:hover { background: var(--thumb2); }
-  .emojipick { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
-  .emojipick button {
-    aspect-ratio: 1; display: grid; place-items: center; padding: 0;
-    background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
-    font-size: 16px; line-height: 1; cursor: pointer; transition: border-color .12s, background .12s;
-  }
-  .emojipick button:hover { border-color: var(--accent); background: var(--panel3); }
-  .emojipick button:active { transform: scale(.92); }
-  .emojihead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-  .emojihead > span {
-    color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px;
-  }
-  button.mini {
-    display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px 5px 7px;
-    background: var(--panel2); color: var(--dim); border: 1px solid var(--line); border-radius: 6px;
-    font: inherit; font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px; cursor: pointer;
-    transition: color .12s, border-color .12s, background .12s;
-  }
-  button.mini:hover { color: var(--fg); border-color: var(--accent); background: var(--panel3); }
-  button.mini:active { transform: scale(.96); }
-  button.mini svg { width: 11px; height: 11px; display: block; }
-  button.mini svg path { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  /* a random pick flashes once so the eye can find what appeared */
-  @keyframes popemoji {
-    from { background: var(--iconon); border-color: var(--accent); color: var(--accent); }
-    to { }
-  }
-  button.mini.picked { animation: popemoji .45s ease-out; }
 
   .divider { border: 0; border-top: 1px solid var(--line); margin: 4px 0 13px; }
   .note { color: var(--dim2); font-size: 11.5px; margin: -5px 0 12px; line-height: 1.4; }
@@ -421,14 +358,6 @@
      tabs used to separate need a visible boundary again. */
   .sep { display: none; }
   body:not(.adv) .sep { display: block; border: 0; border-top: 1px solid var(--line); margin: 16px 0 14px; }
-  /* The 16 icon tiles are four full rows — the single tallest block in the
-     panel. Simple mode shows the first two rows and lets the rest scroll, the
-     same way the emoji palette is handled, so the two pickers behave alike. */
-  /* The outer `.emojiscroll` already caps the height and scrolls; capping the
-     grid as well gave the icon view two nested scrollbars, one of them
-     invisible. Let the icon grid flow inside the existing window. */
-  .emojiscroll.capped { max-height: 148px; }
-  body.icontarget .emojiscroll { max-height: 168px; }
 </style>
 </head>
 <body>
@@ -518,28 +447,23 @@
         <label class="chk" id="uppercasewrap" data-adv><input type="checkbox" id="uppercase"> UPPERCASE</label>
 
         <hr class="sep">
-        <!-- ONE picker, one target. There used to be two adjacent grids of emoji
-             — a palette that appended to the text and a tile grid that set the
-             icon — and nothing on screen said which one a tile belonged to, so
-             tapping the wrong grid silently did the other thing. The switch
-             below makes the destination explicit before the tap. -->
-        <div class="row emojihead">
-          <span>Emoji</span>
-          <div class="targetseg" id="emojitarget" role="group" aria-label="Where the emoji goes">
-            <button type="button" data-v="text" class="on" aria-pressed="true">into text</button>
-            <button type="button" data-v="icon" aria-pressed="false">as icon</button>
+        <!-- No built-in emoji picker. The OS picker is already on every
+             platform (Ctrl+Cmd+Space on macOS, Win+. on Windows), emojipedia
+             is one click away for browsing, and a hand-maintained grid could
+             only ever show a fraction of what the font can draw. A plain text
+             box accepts every one of the 3781 sequences, including the ones
+             the palette never had. -->
+        <label class="row"><span>Icon</span>
+          <div class="inputrow">
+            <input type="text" id="icontext" placeholder="paste an emoji, or leave empty"
+                   maxlength="24" spellcheck="false" autocomplete="off">
+            <button type="button" class="clearbtn" id="iconclear" title="Remove the icon" hidden>&#215;</button>
           </div>
-          <button class="mini" id="btnRandom" type="button" title="Insert a random emoji (R)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5h3.5V7M20.5 3.5 15 9"/><path d="M17 20.5h3.5V17M20.5 20.5 15 15"/><path d="M3.5 12a8.5 8.5 0 0 1 8.5-8.5"/><path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5"/></svg>
-            random
-          </button>
-        </div>
-        <p class="note" id="emojihint">Taps add to the text at the caret.</p>
-        <div class="emojiscroll" id="emojiscroll"><div class="emojipick" id="emojipick"></div></div>
-        <p class="note" id="iconcurrent" hidden></p>
-        <input type="text" id="emojicustom" placeholder="or type any emoji…"
-               maxlength="16" spellcheck="false"
-               style="margin:6px 0 0;font-size:13px">
+        </label>
+        <p class="note">
+          Any emoji works — <a href="https://emojipedia.org" target="_blank" rel="noopener noreferrer">browse emojipedia</a>
+          and copy one, or use your system picker.
+        </p>
         <div id="iconopts" data-adv>
           <div class="row2">
             <label class="row"><span>Icon size <em id="iconSizev"></em></span>
