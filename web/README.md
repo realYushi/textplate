@@ -96,7 +96,9 @@ slightly higher ambient so the underside of the plate does not go flat.
 ## Features
 
 - **Text** — up to N lines, per-line size, tracking, line gap, left/center/right
-  alignment, uppercase, and arched text (curve slider, ±150°).
+  alignment, uppercase, and arched text (curve slider, ±150°). The box starts
+  with a two-line example that includes an emoji (`Happy / Birthday 🎂`), since
+  nothing else shows that either is allowed.
 - **Fonts** — 21 bundled display faces (Titan One, Luckiest Guy, Alfa Slab One,
   Archivo Black, Bowlby One, Lilita One, DynaPuff, Fredoka, Bubblegum Sans,
   Chewy, Bangers, Bakbak One, Bungee, Ranchers, Righteous, Chango, Sigmar One,

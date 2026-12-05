@@ -157,6 +157,17 @@
   textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
   input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   select { cursor: pointer; }
+  kbd {
+    display: inline-block; padding: 0 4px; border-radius: 4px;
+    border: 1px solid var(--line2); background: var(--panel2);
+    font: inherit; font-size: 10.5px; line-height: 1.5;
+  }
+  .linkbtn {
+    background: none; border: 0; padding: 0; margin: 0 0 0 2px;
+    font: inherit; color: var(--accent); cursor: pointer;
+    text-decoration: underline; text-underline-offset: 2px;
+  }
+  .linkbtn:hover { color: var(--fg); }
   /* --------------------------------------------------------------- fonts
    * A real listbox, because a native popup renders its options in the system
    * font no matter what font-family they carry. Each row is a sample. */
@@ -404,8 +415,20 @@
       <!-- ---------------- text ---------------- -->
       <div class="page on" id="page-text" role="tabpanel" aria-labelledby="tab-text">
         <label class="row"><span>Text <em>↵ new line · ⌘↵ apply</em></span>
-          <textarea id="text" spellcheck="false" rows="2">Happy</textarea>
+          <!-- Seeded with a two-line example, emoji included. A single word
+               default taught only that the box takes a word: two lines, an
+               emoji in the text and the line-break key were all discoverable
+               only by guessing. -->
+          <textarea id="text" spellcheck="false" rows="3"
+                    placeholder="Happy&#10;Birthday 🎂"></textarea>
         </label>
+        <!-- Says only what the header does not already say. The example itself
+             (two lines, an emoji) is the real teacher, both as the seeded value
+             and as the placeholder once the box is cleared. -->
+        <p class="note" id="texthint">
+          <span>Two lines and emoji both work.</span>
+          <button type="button" class="linkbtn" id="textreset" hidden>use the example</button>
+        </p>
 
         <label class="row"><span>Font</span>
           <!-- A native <select> popup is drawn by the OS, which ignores

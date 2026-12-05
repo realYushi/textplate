@@ -670,6 +670,23 @@ async function installFontFaces() {
 const initUI = () => {
   initTheme();
   bindText("text", "text");
+  // Offer the example only once it is gone: a permanent "reset" reads as a
+  // destructive button when nothing has been changed.
+  const syncTextReset = () => {
+    const el = $("textreset");
+    if (el) el.hidden = $("text").value === DEFAULTS.text;
+  };
+  $("text").addEventListener("input", syncTextReset);
+  syncTextReset();
+  $("textreset").addEventListener("click", () => {
+    const ta = $("text");
+    ta.value = DEFAULTS.text;
+    cfg.text = ta.value;
+    ta.focus();
+    interacting = false;
+    syncTextReset();
+    scheduleBuild(false, 0);
+  });
   buildFontList();
   $("fontbtn").addEventListener("click", () => {
     if ($("fontlist").hidden) openFontList(); else closeFontList();

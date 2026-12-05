@@ -777,7 +777,9 @@ export function iconText(icon) {
 export const PLACEHOLDER_TEXT = "keychain";
 
 export const DEFAULTS = {
-  text: "Happy",
+  // Two lines AND an emoji, because that is the whole point of the text box:
+  // the previous single-word default made neither discoverable.
+  text: "Happy\nBirthday 🎂",
   font: "DynaPuff",
   sizeLine1: 8,
   sizeLine2: 6,
