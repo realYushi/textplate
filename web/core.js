@@ -803,6 +803,18 @@ export const DEFAULTS = {
   // measurement in buildModel().
   targetWidth: 0,
   scale: 1.0,
+  // What the size control scales. "object" grows every dimension of the piece —
+  // type, outline, plate thickness, relief height, icon, lug wall — so the
+  // result is the same shape made bigger. "text" grows only the type, which
+  // changes the proportions (thicker outline, thicker plate for the same
+  // letter size) and is a different design decision. Dragging a size handle
+  // means "make this bigger", so "object" is the default.
+  scaleMode: "object",
+  // Whether the keyring hole scales with the piece. Kept off by default: the
+  // hole is the one dimension constrained by something OUTSIDE the print (the
+  // split ring), so shrinking the design until the ring no longer fits is a
+  // failure that a proportional scale would produce silently.
+  scaleHole: false,
   icon: "heart",
   iconSize: 11,
   iconColor: "#FFFFFF",
@@ -822,6 +834,35 @@ export const DEFAULTS = {
   magnetSpacing: 20,
 };
 
+/**
+ * Every cfg field measured in millimetres.
+ *
+ * Uniform scaling is expressed as a scale of the INPUTS rather than a scale of
+ * the output polygons. Both work, but scaling the inputs keeps every derived
+ * quantity consistent for free — the lug's outer radius, the fit-to-width
+ * reserve, the overlap between parts, the closing pass radius — none of which a
+ * post-hoc polygon scale would recompute.
+ *
+ * `ringHole` and `ringSlot` are deliberately absent: they are what `scaleHole`
+ * toggles, and `makeEar` derives the wall around them, so a fixed hole with a
+ * scaled wall still produces a correctly proportioned lug.
+ */
+const LENGTH_KEYS = [
+  "sizeLine1", "sizeLine2", "letterSpacing", "lineGap", "outline",
+  "baseHeight", "raiseHeight", "iconSize", "iconGap", "iconHeight",
+  "ringWall", "magnetDiameter", "magnetDepth", "magnetSpacing",
+];
+
+function scaleCfgLengths(c, k) {
+  const out = { ...c };
+  for (const key of LENGTH_KEYS) out[key] = c[key] * k;
+  if (c.scaleHole) {
+    out.ringHole = c.ringHole * k;
+    out.ringSlot = c.ringSlot * k;
+  }
+  return out;
+}
+
 /** Build all parts of the keychain. `font` is a parsed opentype.js Font. */
 /**
  * Build once. `opts._fitBias` is a private correction factor used by
@@ -840,7 +881,14 @@ function buildOnce(cfg, font, opts = {}) {
   // fit). They are not problems, and mixing them into the same list as
   // "this will not print" made every magnet keychain look broken.
   const notes = [];
-  const c = { ...DEFAULTS, ...cfg };
+  let c = { ...DEFAULTS, ...cfg };
+  // Whole-object scale, applied by multiplying the millimetre inputs.
+  // `_objBias` is the solver's probe channel, exactly parallel to `_fitBias`
+  // for the type-only path.
+  const objK = c.scaleMode === "object"
+    ? Math.max(0.02, (c.scale || 1) * (opts._objBias || 1))
+    : 1;
+  if (objK !== 1) c = scaleCfgLengths(c, objK);
   const text = (c.text ?? "").replace(/\s+$/, "");
   if (!text.trim()) throw new Error("text is empty");
 
@@ -911,7 +959,9 @@ function buildOnce(cfg, font, opts = {}) {
     }
   }
   if (fit < 1) warn.push(`text scaled by ${fit.toFixed(3)} to fit max_width=${c.maxWidth} mm`);
-  const f = fit * c.scale * fitBias;
+  // In object mode `c.scale` was already spent on the length inputs above;
+  // applying it again here would scale the type by its square.
+  const f = fit * (c.scaleMode === "object" ? 1 : c.scale) * fitBias;
   if (Math.abs(f - 1) > 1e-9) textPolys = scalePolys(textPolys, f);
 
   // ---- icon
@@ -1082,8 +1132,37 @@ function buildOnce(cfg, font, opts = {}) {
 
   const solid = bounds(parts.flatMap((p) => p.polys));
   const maxZ = Math.max(...parts.map((p) => p.z1));
+  // The hole does not scale, so the wall around it thins as the piece shrinks.
+  // It is the lug's OUTER radius that is derived from hole + wall, so a fixed
+  // hole in a scaled-down design eats the plate. Say so rather than shipping a
+  // lug a split ring tears through.
+  if (!fast && c.ring && mode !== "floating" && !c.scaleHole && objK < 0.95 && c.ringWall < 1.6) {
+    warn.push(`keyring wall is ${c.ringWall.toFixed(2)} mm at this size — enable "scale the hole" or make the piece bigger`);
+  }
+
+  // The keyring hole, in world space, when there is one. Two uses: the overlay
+  // draws its diameter as a reference, and the split ring a user actually owns
+  // is the one measurement in this whole design that is fixed by something
+  // outside the print.
+  let holeInfo = null;
+  if (hole && c.ring && mode !== "floating") {
+    const hb = bounds([hole]);
+    holeInfo = {
+      cx: round((hb.x0 + hb.x1) / 2),
+      cy: round((hb.y0 + hb.y1) / 2),
+      dia: round(Math.min(hb.w, hb.h)),
+    };
+  }
+
   const info = {
     text, mode, plateW: round(solid.w), plateH: round(solid.h), maxZ: round(maxZ),
+    hole: holeInfo,
+    // The object scale actually applied, and the resulting type size. The
+    // panel has to display these rather than the unscaled inputs: at 40 mm the
+    // size slider still read "8.00 mm" while the type was 5.5 mm.
+    objScale: round(objK),
+    effSize1: round(c.sizeLine1),
+    effSize2: round(c.sizeLine2),
     parts: parts.map((p) => ({ name: p.name, color: p.color, z0: round(p.z0), z1: round(p.z1) })),
   };
   // thin-feature warning via erosion probe (several offset rounds — not for fast mode)
@@ -1131,23 +1210,34 @@ export function buildModel(cfg, font, opts = {}) {
     // passes and was still 0.03 mm out, because each step fixes the
     // proportional part and leaves the constant part short. Two probes give k
     // and c exactly, so one more build lands on the target.
-    const b0 = opts._fitBias || 1;
-    const probe = (b) => buildOnce(cfg, font, { ...opts, _fitBias: b }).info.plateW;
+    // Probe along whichever channel the current mode scales through. In object
+    // mode every millimetre input moves together, so plateW is much closer to
+    // PROPORTIONAL than in type mode (where the outline margin is constant) —
+    // but "closer" is not "equal": the closing pass and the lug reserve still
+    // move a little, so the same affine solve is used for both, just with one
+    // corrective pass fewer in object mode.
+    const objectMode = out.cfg.scaleMode === "object";
+    const chan = objectMode ? "_objBias" : "_fitBias";
+    let bias = (objectMode ? opts._objBias : opts._fitBias) || 1;
+    const b0 = bias;   // capture BEFORE build() moves it: reading it after made
+                       // the denominator zero and the solve produce NaN
+    const build = (b) => { bias = b; return buildOnce(cfg, font, { ...opts, [chan]: b }); };
     const w0 = out.info.plateW;
     const b1 = b0 * 1.5;
-    const w1 = probe(b1);
+    const w1 = build(b1).info.plateW;
     const k = (w1 - w0) / (b1 - b0);
     if (k > 1e-9) {
-      const c = w0 - k * b0;
-      const bStar = (target - c) / k;
-      out = buildOnce(cfg, font, { ...opts, _fitBias: Math.max(0.01, bStar) });
+      const c0 = w0 - k * b0;
+      out = build(Math.max(0.01, (target - c0) / k));
     }
     // One corrective pass: `k` is measured at one point of a function that is
     // affine only to first order (the closing pass and the lug reserve move a
     // little with scale), so this catches the residual without a loop.
+    // The corrective pass must multiply the bias that was actually APPLIED.
+    // Reading it back out of `opts` reset the scale to 1 whenever the solve had
+    // landed close, so a 120 mm request silently produced the 58 mm default.
     if (Math.abs(out.info.plateW - target) > 0.01) {
-      const b = (opts._fitBias || 1) * (target / out.info.plateW);
-      out = buildOnce(cfg, font, { ...opts, _fitBias: b });
+      out = build(Math.max(0.01, bias * (target / out.info.plateW)));
     }
     if (Math.abs(out.info.plateW - target) > 0.05) {
       out.warnings.push(`could not reach ${target} mm width (got ${out.info.plateW.toFixed(1)} mm)`);

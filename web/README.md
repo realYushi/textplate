@@ -121,6 +121,19 @@ slightly higher ambient so the underside of the plate does not go flat.
   exports as 2 filaments, not 3). The capability is not removed — any hex is
   still valid in the model and the 3MF writer; a saved config is snapped to the
   nearest filament on load, so it can never point at a spool that is not there.
+- **Scaling is whole-object** — dragging a size handle (or typing a width)
+  scales every millimetre input together: type, outline, plate thickness, relief
+  height, icon, lug wall. That is what "make it bigger" means, and it is
+  expressed as a scale of the inputs rather than a scale of the output polygons,
+  so every derived quantity (the lug's outer radius, the fit reserve, the
+  interpenetration between parts) stays consistent for free. The type-size
+  slider is the type-only control, for when proportion is the point.
+- **The keyring hole does not scale by default** — it is the one dimension fixed
+  by something outside the print (the split ring), so shrinking the design until
+  the ring no longer fits is a failure a proportional scale would produce
+  silently. "Scale the hole too" is there for designs where proportion matters
+  more, and the overlay labels the hole with its diameter and "fixed" so the
+  exception is visible rather than discovered in the slicer.
 - **Size on the canvas** — the preview draws a dimension guide: the width along
   the footprint's long edge and the depth along the short one, each a dashed
   line outside the silhouette with its measurement in a chip. Both ends of the

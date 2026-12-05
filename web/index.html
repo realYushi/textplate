@@ -221,6 +221,8 @@
   .seg button:hover { color: var(--fg); }
   .seg button.on { background: var(--accent); color: var(--accentfg); }
 
+  .chk.sub { margin-left: 22px; font-size: 11.5px; color: var(--dim); }
+  .chk.sub input { width: 13px; height: 13px; }
   .chk { display: flex; align-items: center; gap: 8px; margin: 0 0 11px; color: var(--dim); cursor: pointer; user-select: none; }
   .chk input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
   .chk.on { color: var(--fg); }
@@ -601,6 +603,10 @@
       <hr class="sep">
       <div class="page" id="page-ring" role="tabpanel" aria-labelledby="tab-ring">
         <label class="chk on" id="ringwrap"><input type="checkbox" id="ring" checked> Keyring tab</label>
+        <!-- Scaling the piece leaves the hole alone by default, because the hole
+             is sized by the split ring rather than by the design. This is the
+             escape hatch for when proportion matters more. -->
+        <label class="chk sub off" id="scaleholerow"><input type="checkbox" id="scaleHole"> Scale the hole too</label>
         <div class="row2">
           <label class="row"><span>Style</span>
             <select id="ringStyle">

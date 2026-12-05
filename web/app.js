@@ -485,6 +485,7 @@ function syncSizeBar() {
   // A dashed underline means "this is the measured size, set a number to pin
   // it"; solid means a target is being enforced.
   field.classList.toggle("derived", !cfg.targetWidth);
+  $("scaleholerow")?.classList.toggle("off", !(cfg.targetWidth > 0 || Math.abs(cfg.scale - 1) > 1e-6));
   // The buttons work on whole millimetres from the measured width.
   $("sizeDown").disabled = w <= 6;
   $("sizeUp").disabled = w >= 300;
@@ -797,6 +798,20 @@ const initUI = () => {
     const base = cfg.targetWidth > 0 ? model.info.plateW : model.info.plateW;
     setTargetWidth(Math.round(base) + d);
   };
+  // "Scale the hole too" only means something when the piece can be scaled.
+  const syncScaleHole = () => {
+    const row = $("scaleholerow");
+    if (row) row.classList.toggle("off", !(cfg.targetWidth > 0 || Math.abs(cfg.scale - 1) > 1e-6));
+  };
+  $("scaleHole").checked = !!cfg.scaleHole;
+  $("scaleHole").addEventListener("change", (e) => {
+    cfg.scaleHole = e.target.checked;
+    interacting = false;
+    scheduleBuild(false, 0);
+    syncScaleHole();
+  });
+  syncScaleHole();
+
   $("sizeDown").addEventListener("click", () => nudge(-1));
   $("sizeUp").addEventListener("click", () => nudge(1));
   addEventListener("keydown", (e) => {
@@ -1031,6 +1046,24 @@ async function doBuild() {
     const warn = model.warnings;   // an ARRAY; `.length` is used by the legend dot
     const nWarn = warn.length;
     syncSizeBar();
+  // The type size shown must be the size BUILT. In object mode the piece is
+  // scaled through its millimetre inputs, so `cfg.sizeLine1` is the input, not
+  // the result — displaying it at 40 mm width claimed "8.00 mm" for 5.5 mm type.
+  {
+    const out = $("sizeLine1v");
+    if (out) {
+      const eff = model.info.effSize1 ?? cfg.sizeLine1;
+      const scaled = Math.abs((model.info.objScale ?? 1) - 1) > 1e-6;
+      out.textContent = eff.toFixed(2) + " mm";
+      // Keep the thumb honest too. Leaving it at the unscaled input is how a
+      // control ends up pointing at a value the model does not have.
+      const slider = $("sizeLine1");
+      if (scaled && document.activeElement !== slider) slider.value = String(eff);
+      out.title = scaled
+        ? `type is ${cfg.sizeLine1.toFixed(2)} mm x ${model.info.objScale} object scale`
+        : "";
+    }
+  }
     $("stat").innerHTML =
       `${model.info.parts.length} part${model.info.parts.length > 1 ? "s" : ""}`
       + `<i>·</i><span class="tris">${(tris / 1000).toFixed(1)}k tris</span>`
@@ -1497,10 +1530,22 @@ function drawOverlay() {
   // ---- width
   const vb = { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 };
   const W = dimLine(bl, br, lastGuide.all, off, vb);
-  lineDashed(octx, W.a, W.c, halo, 2.5);
-  lineDashed(octx, W.a, W.c, ink, 1);
-  tick(octx, bl, W.a, ink); tick(octx, br, W.c, ink);
-  chip(octx, (W.a.x + W.c.x) / 2, (W.a.y + W.c.y) / 2, model.info.plateW.toFixed(1) + " mm", dpr);
+  // While dragging, the width line ITSELF is the thing being dragged: stretch it
+  // about its midpoint to the size the pointer is asking for, and label it with
+  // that size. The geometry under it is one build behind on purpose — a rebuild
+  // per pointer move costs three solve builds a frame (see moveSizeDrag).
+  let wa = W.a, wc = W.c, wLabel = model.info.plateW;
+  if (sizeDragging && sizeDragging.value) {
+    const k = sizeDragging.value / sizeDragging.startW;
+    const mx2 = (W.a.x + W.c.x) / 2, my2 = (W.a.y + W.c.y) / 2;
+    wa = { x: mx2 + (W.a.x - mx2) * k, y: my2 + (W.a.y - my2) * k };
+    wc = { x: mx2 + (W.c.x - mx2) * k, y: my2 + (W.c.y - my2) * k };
+    wLabel = sizeDragging.value;
+  }
+  lineDashed(octx, wa, wc, halo, 2.5);
+  lineDashed(octx, wa, wc, ink, 1);
+  tick(octx, bl, wa, ink); tick(octx, br, wc, ink);
+  chip(octx, (wa.x + wc.x) / 2, (wa.y + wc.y) / 2, wLabel.toFixed(1) + " mm", dpr);
 
   // ---- depth (the other footprint axis)
   const D = dimLine(bl, tl, lastGuide.all, off, vb);
@@ -1509,14 +1554,44 @@ function drawOverlay() {
   tick(octx, bl, D.a, ink); tick(octx, tl, D.c, ink);
   chip(octx, (D.a.x + D.c.x) / 2, (D.a.y + D.c.y) / 2, model.info.plateH.toFixed(1) + " mm", dpr);
 
+  // ---- the keyring hole: the one dimension the scale does NOT move
+  // It is labelled because it is the number that has to match a real object (the
+  // split ring), and it is the one thing a proportional drag leaves alone — an
+  // unlabelled constant inside a scaling design is the kind of silent exception
+  // that produces a keychain no ring fits through.
+  if (model.info.hole) {
+    const h = model.info.hole;
+    const cpr = screenGuide(scene, [[h.cx, h.cy, scene.bounds.hi2]], {
+      width: lastGuide.w, height: lastGuide.h, azimuth, elevation, zoom, panX, panY,
+    });
+    if (cpr.ok) {
+      const c0 = cpr.pts[0];
+      const edge = screenGuide(scene, [[h.cx + h.dia / 2, h.cy, scene.bounds.hi2]], {
+        width: lastGuide.w, height: lastGuide.h, azimuth, elevation, zoom, panX, panY,
+      }).pts[0];
+      const rad = Math.hypot(edge.x - c0.x, edge.y - c0.y);
+      octx.save();
+      octx.setLineDash([3, 3]);
+      octx.strokeStyle = ink; octx.lineWidth = 1;
+      octx.beginPath(); octx.arc(c0.x, c0.y, rad, 0, Math.PI * 2); octx.stroke();
+      octx.restore();
+      // label placed just above the hole, so it never collides with the width line
+
+      // Say that the hole stays put, but put it in the chip: a caption below the
+      // circle lands on the red plate and is unreadable there.
+      const held = Math.abs(model.info.objScale - 1) > 0.05 && !cfg.scaleHole;
+      if (held) chip(octx, c0.x, c0.y - rad - 13, `hole ${h.dia.toFixed(1)} · fixed`, dpr, true);
+    }
+  }
+
   // ---- resize grips at both ends of the width line
-  for (const p of [W.a, W.c]) grip(octx, p, ink, sizeDragging ? 1 : 0.85);
+  for (const p of [wa, wc]) grip(octx, p, ink, sizeDragging ? 1 : 0.85);
 
   // Test hook: the grips and the overlay that draws them can only be verified
   // together if a harness can ask where they ended up.
   window.__kgGrip = () => {
     const r = cv.getBoundingClientRect();
-    return [W.a, W.c].map((p) => ({ x: Math.round(r.left + p.x), y: Math.round(r.top + p.y) }));
+    return [wa, wc].map((p) => ({ x: Math.round(r.left + p.x), y: Math.round(r.top + p.y) }));
   };
 }
 
@@ -1540,14 +1615,14 @@ function tick(ctx, from, to, ink) {
   ctx.restore();
 }
 
-function chip(ctx, x, y, text, dpr) {
+function chip(ctx, x, y, text, dpr, accent = false) {
   const w = ctx.measureText(text).width + 10;
   const h = 16;
   ctx.save();
-  ctx.fillStyle = "rgba(15,17,22,.82)";
+  ctx.fillStyle = accent ? "rgba(38,52,84,.92)" : "rgba(15,17,22,.82)";
   roundRect(ctx, x - w / 2, y - h / 2, w, h, 4);
   ctx.fill();
-  ctx.strokeStyle = "rgba(138,143,152,.5)"; ctx.lineWidth = 1;
+  ctx.strokeStyle = accent ? "rgba(120,158,235,.75)" : "rgba(138,143,152,.5)"; ctx.lineWidth = 1;
   roundRect(ctx, x - w / 2, y - h / 2, w, h, 4);
   ctx.stroke();
   ctx.fillStyle = "#e8eaee";
@@ -1610,6 +1685,7 @@ function beginSizeDrag(e) {
     vx: br.x - bl.x, vy: br.y - bl.y,
     len: Math.max(1, Math.hypot(br.x - bl.x, br.y - bl.y)),
     startW: model.info.plateW,
+    value: model.info.plateW,
     startX: e.clientX, startY: e.clientY,
   };
   cv.setPointerCapture(e.pointerId);
@@ -1617,29 +1693,52 @@ function beginSizeDrag(e) {
   reveal();
 }
 
+/**
+ * Dragging the size handle moves the DIMENSION LINE, not the model.
+ *
+ * Changing the size live means a full rebuild per pointer move — three of them
+ * per frame in object mode, because the width is solved by measurement — and
+ * every one of those rebuilds throws away the geometry the user is looking at.
+ * The line is what the user is actually aiming: it follows the pointer for free,
+ * the number updates, and the model is rebuilt ONCE on release.
+ *
+ * The drag preview is drawn by offsetting the width line's ends along their own
+ * axis, so it stays parallel and stays where the grip is.
+ */
 function moveSizeDrag(e) {
   const d = sizeDragging;
   if (!d) return;
   const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
-  // Travel ALONG the projected width axis, so the plate grows in the direction
-  // the dimension line points no matter how the model is turned.
+  // Travel ALONG the projected width axis, so the line grows in the direction it
+  // points no matter how the model is turned.
   const along = (dx * d.vx + dy * d.vy) / d.len;
   const perPx = d.startW / d.len;
-  const next = Math.max(6, Math.min(300, Math.round((d.startW + along * perPx) * 10) / 10));
-  d.value = next;
-  cfg.targetWidth = next;
-  interacting = true;
-  scheduleBuild(true);
-  dragPending = true;
+  d.value = Math.max(6, Math.min(300, Math.round((d.startW + along * perPx) * 10) / 10));
+  // Show the size being aimed at while the line follows the pointer. The number
+  // is the point of the gesture, so it must move with the line and not wait for
+  // the release.
+  const field = $("targetWidth");
+  if (document.activeElement !== field) field.value = d.value.toFixed(1);
+  drawOverlay();   // the overlay reads d.value; no rebuild, no re-raster
 }
 
 function endSizeDrag(e) {
-  if (!sizeDragging) return;
+  const d = sizeDragging;
+  if (!d) return;
   sizeDragging = null;
   cv.classList.remove("pinch");
   try { cv.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
   interacting = false;
-  scheduleBuild(false, 0);   // full-quality rebuild + hygiene passes
+  // One build, on release. If the drag never moved, nothing is rebuilt and no
+  // target is pinned — a click on the handle must not silently change the
+  // design's scale mode.
+  if (d.value && Math.abs(d.value - d.startW) > 0.05) {
+    cfg.targetWidth = d.value;
+    cfg.scaleMode = "object";
+    scheduleBuild(false, 0);
+  } else {
+    drawOverlay();
+  }
 }
 
 let dragPending = false;
