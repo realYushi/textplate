@@ -15,6 +15,7 @@
 import {
   DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, makeIcon, iconText, hasEmoji,
+  PLACEHOLDER_TEXT,
 } from "./core.js";
 
 const $ = (id) => document.getElementById(id);
@@ -66,7 +67,37 @@ async function loadFont(name, url = FONT_DIR + (fontFiles[name] || "")) {
 
 /* ------------------------------------------------------------------ state */
 
-const cfg = { ...DEFAULTS };
+const STORE_KEY = "keygen.cfg.v1";
+
+/**
+ * Restore the last session.
+ *
+ * Only plain values are stored. A user-loaded font cannot be restored (the file
+ * itself is gone), so `font` is validated against the built-in list and silently
+ * falls back rather than leaving the app pointing at a face it cannot load.
+ */
+function restoreCfg(base) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch { /* private mode */ }
+  if (!saved || typeof saved !== "object") return { ...base };
+  const out = { ...base };
+  for (const k of Object.keys(base)) {
+    if (!(k in saved)) continue;
+    const want = typeof base[k];
+    if (typeof saved[k] !== want) continue;
+    out[k] = saved[k];
+  }
+  if (!Object.prototype.hasOwnProperty.call(fontFiles, out.font) && out.font !== EMOJI_FONT) {
+    out.font = base.font;
+  }
+  return out;
+}
+
+function persistCfg() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch { /* private mode */ }
+}
+
+const cfg = restoreCfg(DEFAULTS);
 let font = null;
 let emojiFont = null;
 let model = null;
@@ -661,6 +692,9 @@ const initUI = () => {
   });
 
   // font file input + drag&drop
+  // The visible control is a button; the real input is visually hidden but
+  // remains the keyboard- and screen-reader-reachable element.
+  $("fontfilebtn").addEventListener("click", () => $("fontfile").click());
   $("fontfile").addEventListener("change", async (e) => {
     const f = e.target.files[0];
     if (f) await useFontFile(f);
@@ -710,6 +744,12 @@ async function useFontFile(file) {
   sel.value = name;
   cfg.font = name;
   font = parsed;
+  // The label doubles as the confirmation that the file was actually picked up;
+  // a file dialog that closes with nothing on screen changing reads as a bug.
+  const label = $("fontfileName");
+  if (label) label.textContent = file.name;
+  const btn = $("fontfilebtn");
+  if (btn) btn.textContent = name;
   scheduleBuild(false, 0);
 }
 
@@ -753,6 +793,8 @@ function scheduleBuild(during = false, delay = null) {
 }
 
 let building = false, buildAgain = false;
+/** True while the model on screen is the "no text yet" placeholder. */
+let emptyModel = false;
 
 async function doBuild() {
   if (building) { buildAgain = true; return; }
@@ -771,7 +813,14 @@ async function doBuild() {
       emojiFont = await loadFont(EMOJI_FONT);
       ICONS._font = emojiFont;
     }
-    model = buildModel(cfg, font, { fast, emojiFont });
+    // An empty text field is a normal state while the user is retyping, not an
+    // error. Freezing the previous model was worse than useless: "Download all"
+    // would then export geometry that is not what the panel describes.
+    const hasText = !!(cfg.text ?? "").trim();
+    model = hasText
+      ? buildModel(cfg, font, { fast, emojiFont })
+      : buildModel({ ...cfg, text: PLACEHOLDER_TEXT }, font, { fast, emojiFont });
+    emptyModel = !hasText;
     // reuse mesh objects when the geometry did not change shape-wise: cheap
     // compared to re-extruding, but skip it entirely on colour-only updates.
     parts3d = model.parts.map((p) => ({
@@ -792,6 +841,9 @@ async function doBuild() {
       + `<i>·</i>${model.info.parts.length} part${model.info.parts.length > 1 ? "s" : ""}`
       + `<i>·</i><span class="tris">${(tris / 1000).toFixed(1)}k tris</span>`
       + `<i>·</i>${ms} ms${fast ? " (fast)" : ""}`;
+    if (emptyModel) {
+      $("stat").innerHTML = `<span class="placeholder">No text yet — type something to build a keychain</span>`;
+    }
     const wb = $("warnbox");
     if (warn) {
       wb.style.display = "block";
@@ -800,6 +852,7 @@ async function doBuild() {
       wb.style.display = "none";
     }
     updateLegend();
+    persistCfg();
     dirty = true;
   } catch (err) {
     console.error(err);
@@ -1043,7 +1096,7 @@ function frame(now) {
 /* --------------------------------------------------------------- download */
 
 function download(kind) {
-  if (!parts3d.length) return;
+  if (!parts3d.length || emptyModel) return;
   const stem = slug((cfg.name || cfg.text.split("\n")[0] || "keychain")) || "keychain";
   const btn = $("btnAll");
   const label = btn.textContent;

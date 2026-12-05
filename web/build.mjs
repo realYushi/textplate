@@ -54,7 +54,7 @@ const CORE_EXPORTS = [
   "renderPreview", "toBinarySTL", "toOBJ", "toMTL", "to3MF", "hexRgb",
   "groupRings", "triangulateGrouped", "offset", "boolOp", "bounds", "clean",
   "dropPinholes", "shapeText", "makeIcon", "iconText", "scalePolys", "translate",
-  "ICONS",
+  "ICONS", "PLACEHOLDER_TEXT",
   "glyphRuns", "applyLigatures", "segmentEmoji", "hasEmoji",
 ];
 const coreSrc = core.replace(/^export\s+(function|const|class|let)/gm, "$1")
@@ -81,7 +81,14 @@ const appSrc = app
 if (appSrc.includes("from \"./core.js\"") || appSrc.includes("from './core.js'")) {
   throw new Error("app.js import was not rewritten");
 }
-if (/\b(import|export)\s/.test(appSrc.replace(/\/\*[\s\S]*?\*\//g, ""))) {
+// Strip BOTH comment forms before looking for module syntax. Only block
+// comments were skipped at first, so a line comment that merely used the word
+// "export" in a sentence failed the build — and the message sent you looking for
+// an import that was not there.
+const withoutComments = appSrc
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/(^|\s)\/\/[^\n]*/g, "$1");
+if (/\b(import|export)\s/.test(withoutComments)) {
   throw new Error("app.js still has module syntax after rewriting");
 }
 

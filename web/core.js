@@ -722,7 +722,14 @@ ICONS.presets = [
 ];
 
 ICONS.glyphs = {
-  heart: "\u2764\ufe0f", star: "\u2b50", sparkle: "\u2728", moon: "\u{1f319}",
+  /* U+2665 (BLACK HEART SUIT) rather than U+2764. Noto Emoji's monochrome face
+   * has no COLR/CPAL/SVG table, so it expresses colour where it needs to with a
+   * HATCH fill: U+2764 comes out of the font as a heart outline plus eight thin
+   * vertical slivers, and so did the extruded keychain icon — the default model
+   * looked striped. U+2665 is a single solid contour (1 ring, 24 points).
+   * Checked across the whole emoji block: only 8 of 3520 glyphs hatch, and no
+   * preset besides `heart` is affected. */
+  heart: "\u2665", star: "\u2b50", sparkle: "\u2728", moon: "\u{1f319}",
   crown: "\u{1f451}", bolt: "\u26a1", rainbow: "\u{1f308}", clover: "\u{1f340}",
   bear: "\u{1f43b}", cat: "\u{1f431}", unicorn: "\u{1f984}", flower: "\u{1f33c}",
   cake: "\u{1f382}", gift: "\u{1f381}", party: "\u{1f389}", rocket: "\u{1f680}",
@@ -761,6 +768,9 @@ export function iconText(icon) {
 }
 
 /* ---------------------------------------------------------------- 4. build */
+
+/** Shown in the preview (never exported) while the text field is empty. */
+export const PLACEHOLDER_TEXT = "keychain";
 
 export const DEFAULTS = {
   text: "Happy",
