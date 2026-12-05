@@ -103,7 +103,9 @@ slightly higher ambient so the underside of the plate does not go flat.
   (shift+scroll pans, for trackpads without a right button), turntable + `iso` /
   `top` / `front` presets, double-click to reset. The plate outline is smoothed
   so the text and icon read as one silhouette. Colour legend bottom-right,
-  warnings top-left.
+  warnings top-left. The auto-fit frames on the widest extent the model presents
+  at the current elevation *over every azimuth*, so turning holds the scale
+  perfectly still instead of pumping in and out as the silhouette narrows.
 
 ## Export
 
