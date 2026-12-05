@@ -78,7 +78,7 @@ const libs = ["clipper.js", "opentype.min.js", "earcut.min.js", "fflate.min.js"]
 /* ---- core.js becomes a module that registers itself on window.keygenCore ---- */
 const CORE_EXPORTS = [
   "DEFAULTS", "buildModel", "extrudePart", "mergeMeshes", "prepareScene",
-  "renderPreview", "screenGuide", "toBinarySTL", "toOBJ", "toMTL", "to3MF", "hexRgb",
+  "renderPreview", "screenGuide", "autoFit", "toBinarySTL", "toOBJ", "toMTL", "to3MF", "hexRgb",
   "groupRings", "triangulateGrouped", "offset", "boolOp", "bounds", "clean",
   "dropPinholes", "shapeText", "makeIcon", "iconText", "scalePolys", "translate",
   "ICONS", "PLACEHOLDER_TEXT",

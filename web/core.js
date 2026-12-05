@@ -2004,7 +2004,7 @@ const scratch = { W: 0, H: 0, rgb: null, zbuf: null, P: null, img: null };
 export function screenGuide(scene, points, opts = {}) {
   const {
     width = 800, height = 600, azimuth = -90, elevation = 25,
-    zoom = 1, panX = 0, panY = 0,
+    zoom = 1, panX = 0, panY = 0, fitUnits = 1,
   } = opts;
   const sc = scene && scene.tris ? scene : prepareScene(scene || []);
   if (!sc.tris.length || !sc.bounds) return { pts: [], fit: 0, extent: null, ok: false };
@@ -2042,7 +2042,7 @@ export function screenGuide(scene, points, opts = {}) {
     };
   }
   const fit = (sc.extent ? 0.9 * Math.min(width / ext.x, height / ext.y)
-                         : 0.9 * Math.min(width / spanX, height / spanY)) * zoom;
+                         : 0.9 * Math.min(width / spanX, height / spanY)) * zoom * fitUnits;
   const mx = -(panX * width) / fit;
   const my = -(panY * height) / fit;
   const ox = width / 2, oy = height / 2;
@@ -2058,7 +2058,45 @@ export function screenGuide(scene, points, opts = {}) {
   // piece must clear the real silhouette, and the silhouette is the text's
   // bumps and the lug — not the four footprint corners, which sit inside it.
   const hull = sc.verts.map(project);
-  return { pts, hull, fit, extent: ext, ok: true };
+  return { pts, hull, fit, extent: ext, fitUnits, ok: true };
+}
+
+/**
+ * The auto-fit factor for a scene in a given viewport, i.e. px-per-mm BEFORE
+ * `zoom`. Exported so the app can pin a scale (see `fitUnits`) without copying
+ * the extent interpolation — the same reason `screenGuide` exists.
+ */
+export function autoFit(scene, width, height, elevation) {
+  const sc = scene && scene.tris ? scene : prepareScene(scene || []);
+  if (!sc.tris.length || !sc.bounds) return 1;
+  const b = sc.bounds;
+  const c0 = (b.lo0 + b.hi0) / 2, c1 = (b.lo1 + b.hi1) / 2, c2 = (b.lo2 + b.hi2) / 2;
+  const el = (Math.min(89.9, Math.max(-89.9, elevation)) * Math.PI) / 180;
+  const ce = Math.cos(el), se = Math.sin(el);
+  // the widest span over all azimuths is stored per-elevation, so no azimuth
+  // loop is needed here — that is the whole point of `extent`
+  let ext = null;
+  if (sc.extent) {
+    const g = sc.extent;
+    const t = Math.min(g.n - 1, Math.max(0, (elevation - g.lo) / g.step));
+    const i0 = Math.floor(t), i1 = Math.min(g.n - 1, i0 + 1), f = t - i0;
+    ext = {
+      x: (g.x[i0] + (g.x[i1] - g.x[i0]) * f) * 1.02,
+      y: (g.y[i0] + (g.y[i1] - g.y[i0]) * f) * 1.02,
+    };
+  }
+  if (!ext) {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < sc.verts.length; i++) {
+      const v = sc.verts[i];
+      const x = v[0] - c0, y = v[1] - c1, z = v[2] - c2;
+      const py = se * (x * 0 + y) + ce * z;
+      if (py < y0) y0 = py; if (py > y1) y1 = py;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+    }
+    ext = { x: Math.max(x1 - x0, 1e-6) * 1.02, y: Math.max(y1 - y0, 1e-6) * 1.02 };
+  }
+  return 0.9 * Math.min(width / ext.x, height / ext.y);
 }
 
 /**
@@ -2074,6 +2112,10 @@ export function renderPreview(ctx, scene, opts = {}) {
     elevation = 25,
     bg = "#0f1116",
     zoom = 1,
+    // 1 = frame the model to the viewport (normal camera). Anything else is a
+    // pinned scale: the caller multiplies the auto-fit by this so that changing
+    // the model's size changes the pixels it occupies.
+    fitUnits = 1,
     supersample = 1,
     shadow = 0.45,
     cull = true,
@@ -2146,8 +2188,14 @@ export function renderPreview(ctx, scene, opts = {}) {
       y: (g.y[i0] + (g.y[i1] - g.y[i0]) * f) * 1.02,
     };
   }
+  // `fitUnits` decouples the scale from the framing: "px per world mm" is
+  // `fit * fitUnits`. The renderer normally re-fits every frame, which is what
+  // makes the view stable while orbiting — but it also means RESIZING the model
+  // cancels itself out, because a bigger piece gets a smaller `fit` and occupies
+  // exactly the same pixels. Pinning `fitUnits` (see `renderPreview`'s caller)
+  // is what lets a size change be visible as a size change.
   const fit = (sc.extent ? 0.9 * Math.min(W / ext.x, H / ext.y)
-                         : 0.9 * Math.min(W / spanX, H / spanY)) * zoom;
+                         : 0.9 * Math.min(W / spanX, H / spanY)) * zoom * fitUnits;
   // Pan is expressed as a fraction of the viewport, so it is independent of
   // canvas size (the canvas is resized by the quality scaler at any moment) and
   // of the supersample factor. Screen Y is flipped in the projection (`my - py`),

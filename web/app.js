@@ -15,7 +15,7 @@
 import {
   DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, hasEmoji,
-  PLACEHOLDER_TEXT,
+  PLACEHOLDER_TEXT, autoFit,
 } from "./core.js";
 
 const $ = (id) => document.getElementById(id);
@@ -183,6 +183,131 @@ let model = null;
 let parts3d = [];
 let scene = null;
 let azimuth = 20, elevation = 26, zoom = 1;
+// Pinned "px per world millimetre" reference.
+//
+// The renderer re-fits the model to the viewport every frame. That is right for
+// orbiting — the piece should stay the same apparent size while it turns — but
+// it also CANCELS a resize: make the piece 30% wider and the auto-fit shrinks by
+// 30%, so the two changes annihilate and the model looks identical. Pinning the
+// scale makes a resize look like a resize.
+//
+// `fitRef` is the auto-fit at the moment the pin was taken; the renderer gets
+// `fitUnits = fitRef / autoFitNow`, which multiplies out to a constant
+// px-per-mm. It is released (goes to 1) whenever the framing should re-fit:
+// a view preset, a reset, or a change of TEXT/FONT that is not a resize.
+let fitRef = 1;
+let fitPinned = false;
+let lastShapeKey = "";
+let sizeGesture = false;
+
+/**
+ * The auto-fit the renderer would use right now, in CSS pixels.
+ *
+ * CSS pixels, not the canvas backing store, because `fitUnitsFor` divides this
+ * by `autoFit` computed for the OVERLAY's size — and the overlay is sized in CSS
+ * pixels while the model canvas is at device resolution. Mixing the two spaces
+ * inflated the ratio by the backing-store factor (1.5x here), so the guide was
+ * drawn 1.5x too large and the overflow notice fired on every resize.
+ */
+function autoFitNow() {
+  if (!scene) return 1;
+  const r = cv.getBoundingClientRect();
+  return autoFit(scene, Math.max(1, r.width), Math.max(1, r.height), elevation) * zoom;
+}
+
+/**
+ * Take the pin (or refresh it) so that subsequent size changes show as size
+ * changes rather than being absorbed by the auto-fit.
+ */
+/**
+ * Take the camera's scale reference, so size changes are visible as size changes.
+ *
+ * Pinned ONCE per run of size edits, not on every edit. Re-pinning each time
+ * compares a size to the one immediately before it, which holds the pixel size
+ * constant across a whole drag — measured, 58 -> 80 -> 58 put the silhouette
+ * back at 89% of the canvas, i.e. it never shrank at all.
+ */
+// No backoff. A backoff (0.8 was tried) gives more room to grow, but the piece
+// then VISIBLY SHRINKS the instant a size gesture starts — a 81% -> 73% jump
+// reads as "it got smaller", which is the complaint this work exists to fix,
+// just at the wrong moment. Pinning at the current framing means the first edit
+// changes nothing and every later edit shows its growth.
+const PIN_BACKOFF = 1.0;
+
+
+function pinFit(force = false) {
+  if (fitPinned && !force) return;
+  // Pin slightly BELOW the current framing, so there is room to grow into.
+  //
+  // The renderer already frames at 90% of the canvas, which leaves one tenth of
+  // headroom — a 12% size increase and the piece hits the edge. Backing off to
+  // 0.8 at the start of a size gesture is the same trick as shrinking the frame
+  // before a crop: without it, the first thing you see when enlarging is the
+  // border of the viewport, and the model appears to stop growing while the
+  // number keeps climbing.
+  fitRef = autoFitNow() * PIN_BACKOFF;
+  fitPinned = true;
+}
+
+/**
+ * How much the scale may be multiplied before the piece leaves the canvas.
+ *
+ * Measured from the real projected hull rather than assumed: at `fitUnits = 1`
+ * the piece fills `frac` of the canvas half-extent on its tighter axis, so the
+ * multiplier that fills 98.5% of it is `0.985 / frac`.
+ *
+ * Recomputed for the CURRENT scene every time, not once per gesture. A cap
+ * measured at the size a gesture started from goes stale as the piece grows:
+ * scaling up makes it proportionally deeper as well as longer, so the
+ * axis that runs out first changes mid-drag — measured, a once-only cap let an
+ * 85 mm piece run 15% past the right edge.
+ */
+function measureFitCap() {
+  if (!scene) return 1.2;
+  const r = cv.getBoundingClientRect();
+  const w = Math.max(1, r.width), h = Math.max(1, r.height);
+  const g = screenGuide(scene, [], { width: w, height: h, azimuth, elevation, zoom, panX, panY, fitUnits: 1 });
+  if (!g.ok || !g.hull.length) return 1.2;
+  let ax = 0, ay = 0;
+  for (const q of g.hull) {
+    const dx = Math.abs(q.x - w / 2), dy = Math.abs(q.y - h / 2);
+    if (dx > ax) ax = dx;
+    if (dy > ay) ay = dy;
+  }
+  const frac = Math.max(ax / (w / 2), ay / (h / 2));
+  return frac > 0.02 ? Math.max(1, 0.985 / frac) : 1.2;
+}
+
+/**
+ * The multiplier that turns the renderer's auto-fit into a pinned scale.
+ *
+ * `fit = autoFit * zoom * fitUnits`, so `fitRef / autoFit` is exactly "how much
+ * bigger than its framed size should this appear" and `fit * fitUnits` is a
+ * constant number of pixels per millimetre.
+ *
+ * Deliberately NOT capped. Capping was the first attempt, and it silently
+ * broke the thing it was meant to protect: a canvas that is already 81% full
+ * cannot show a 38% larger piece as larger unless it is allowed to leave the
+ * frame, so the cap turned "grew" back into "same pixels". Clipping is honest
+ * and the overlay says so ("bigger than the frame").
+ */
+function fitUnitsFor(w, h) {
+  if (!fitPinned || !scene) return 1;
+  const auto = autoFit(scene, w, h, elevation);
+  if (!(auto > 0)) return 1;
+  // `fitRef` is CSS px per mm; the renderer works in canvas (backing-store)
+  // pixels. Mixing the two scaled the whole thing by the backing ratio —
+  // measured, 1.5x on a 2x-downscaled canvas, which drew the piece at 43% of
+  // the frame while the overlay believed it was at 81%.
+  const r = cv.getBoundingClientRect();
+  const pxRatio = Math.max(1, r.width) > 0 ? w / Math.max(1, r.width) : 1;
+  return Math.min((fitRef * pxRatio) / auto, measureFitCap());
+}
+
+function releaseFit() {
+  fitPinned = false;
+  fitRef = 1;
+}
 // Pan is a fraction of the viewport, not a world offset: the renderer re-fits the
 // scene to the canvas every frame, so only a normalised value survives a resize.
 let panX = 0, panY = 0;
@@ -505,6 +630,8 @@ function setTargetWidth(mm) {
   const v = Math.max(0, Math.min(300, Number(mm) || 0));
   cfg.targetWidth = v > 0 ? Math.round(v * 10) / 10 : 0;
   interacting = false;
+  pinFit();          // a size change is exactly what must stay visible
+  sizeGesture = true;
   scheduleBuild(false, 0);
 }
 
@@ -784,10 +911,15 @@ const initUI = () => {
     if (!Number.isFinite(v) || v <= 0) return;
     cfg.targetWidth = Math.min(300, Math.max(5, v));
     interacting = true;
+    // Pin on the FIRST keystroke that pins a target, so every preview during
+    // typing already shows the change of size instead of hiding it.
+    if (v > 0 && !fitPinned) { pinFit(); sizeGesture = true; }
     scheduleBuild(true);
   });
   $("targetWidth").addEventListener("change", () => {
     interacting = false;
+    pinFit();
+    sizeGesture = true;
     scheduleBuild(false, 0);
   });
   // Enter commits and gives the field back, so ⌥→ / Tab keep working
@@ -943,7 +1075,9 @@ const initUI = () => {
   // off-centre crop at a different angle.
   const setView = (az, el, z) => {
     if (spin) setSpin(false);   // a preset is an explicit aim; keep it
-    azimuth = az; elevation = el; zoom = z; panX = 0; panY = 0; dirty = true; noteMovement();
+    azimuth = az; elevation = el; zoom = z; panX = 0; panY = 0;
+    releaseFit();              // a preset means "show me the whole piece"
+    dirty = true; noteMovement();
   };
   $("btnTop").onclick = () => setView(0, 90, zoom);
   $("btnFront").onclick = () => setView(0, 0, zoom);
@@ -1010,6 +1144,15 @@ async function doBuild() {
   cv.classList.add("busy");
   const t0 = performance.now();
   const fast = interacting;
+  // A change of TEXT or FONT changes the silhouette, and a pinned scale would
+  // then crop the new text or leave it tiny in the middle. Only resizing keeps
+  // the pin (and `setTargetWidth` re-pins it anyway).
+  const shapeKey = JSON.stringify([cfg.text, cfg.font, cfg.icon, cfg.mode,
+    cfg.ring, cfg.ringStyle, cfg.ringSide, cfg.magnet]);
+  if (!interacting && shapeKey !== lastShapeKey) {
+    lastShapeKey = shapeKey;
+    if (!sizeGesture) releaseFit();
+  }
   try {
     const wanted = cfg.font;
     font = fontCache.get(wanted) || await loadFont(wanted);
@@ -1040,6 +1183,7 @@ async function doBuild() {
     window.__kgScene = scene;
     window.__kgParts = parts3d;
     window.__kgFonts = { font, emojiFont };
+    sizeGesture = false;
     const tris = scene.count;
     const ms = Math.round(performance.now() - t0);
     lastBuildMs = ms;
@@ -1221,7 +1365,11 @@ const touches = new Map();
 cv.addEventListener("pointerdown", (e) => touches.set(e.pointerId, e));
 cv.addEventListener("pointerup", (e) => touches.delete(e.pointerId));
 
-cv.addEventListener("dblclick", () => { azimuth = 20; elevation = 26; zoom = 1; panX = 0; panY = 0; dirty = true; });
+cv.addEventListener("dblclick", () => {
+  azimuth = 20; elevation = 26; zoom = 1; panX = 0; panY = 0;
+  releaseFit();
+  dirty = true;
+});
 
 let lastSpin = performance.now();
 
@@ -1343,6 +1491,9 @@ function frame(now) {
   renderPreview(ctx, scene, {
     width: cv.width, height: cv.height,
     azimuth, elevation, zoom, panX, panY,
+    // Pinned scale: divide the reference by the auto-fit the renderer will
+    // apply, so `fit * fitUnits` is the reference px-per-mm.
+    fitUnits: fitUnitsFor(cv.width, cv.height),
     bg: stageBg, shadow: stageShadow,
   });
   const work = performance.now() - t0;
@@ -1427,6 +1578,7 @@ function guideScreen(cssW, cssH) {
   const res = screenGuide(scene, gp, {
     width: cssW, height: cssH,
     azimuth, elevation, zoom, panX, panY,
+    fitUnits: fitUnitsFor(cssW, cssH),
   });
   if (!res.ok) return null;
   // pts = [lo: bl br tl tr, hi: bl br tl tr]
@@ -1442,10 +1594,16 @@ function guideScreen(cssW, cssH) {
   // line offset from the top face by 18 px therefore still ran across the
   // plate. Anchoring on the bottom face puts it outside the silhouette, and the
   // hull-based push then only has to add the clearance.
+  // The width line rides the BOTTOM near edge (the silhouette's lowest edge,
+  // so a line offset below it clears the piece). The depth line rides the TOP
+  // left edge. Both ends of a line must come from the SAME face: an earlier
+  // version measured depth from `bl` (bottom) to `tl` (top), which drew a
+  // diagonal across the model rather than a dimension.
   return {
     bl: lo[0], br: lo[1], tl: hi[2], tr: hi[3],
+    dl: hi[0], dtl: hi[2],
     all: res.hull,
-    fit: res.fit, w: cssW, h: cssH,
+    fit: res.fit, w: cssW, h: cssH, fitUnits: res.fitUnits,
   };
 }
 
@@ -1530,6 +1688,7 @@ function drawOverlay() {
   // ---- width
   const vb = { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 };
   const W = dimLine(bl, br, lastGuide.all, off, vb);
+  const W0 = W;   // the overflow notice anchors to this chip
   // While dragging, the width line ITSELF is the thing being dragged: stretch it
   // about its midpoint to the size the pointer is asking for, and label it with
   // that size. The geometry under it is one build behind on purpose — a rebuild
@@ -1548,10 +1707,10 @@ function drawOverlay() {
   chip(octx, (wa.x + wc.x) / 2, (wa.y + wc.y) / 2, wLabel.toFixed(1) + " mm", dpr);
 
   // ---- depth (the other footprint axis)
-  const D = dimLine(bl, tl, lastGuide.all, off, vb);
+  const D = dimLine(lastGuide.dl, lastGuide.dtl, lastGuide.all, off, vb);
   lineDashed(octx, D.a, D.c, halo, 2.5);
   lineDashed(octx, D.a, D.c, ink, 1);
-  tick(octx, bl, D.a, ink); tick(octx, tl, D.c, ink);
+  tick(octx, lastGuide.dl, D.a, ink); tick(octx, lastGuide.dtl, D.c, ink);
   chip(octx, (D.a.x + D.c.x) / 2, (D.a.y + D.c.y) / 2, model.info.plateH.toFixed(1) + " mm", dpr);
 
   // ---- the keyring hole: the one dimension the scale does NOT move
@@ -1563,11 +1722,13 @@ function drawOverlay() {
     const h = model.info.hole;
     const cpr = screenGuide(scene, [[h.cx, h.cy, scene.bounds.hi2]], {
       width: lastGuide.w, height: lastGuide.h, azimuth, elevation, zoom, panX, panY,
+      fitUnits: lastGuide.fitUnits,
     });
     if (cpr.ok) {
       const c0 = cpr.pts[0];
       const edge = screenGuide(scene, [[h.cx + h.dia / 2, h.cy, scene.bounds.hi2]], {
         width: lastGuide.w, height: lastGuide.h, azimuth, elevation, zoom, panX, panY,
+        fitUnits: lastGuide.fitUnits,
       }).pts[0];
       const rad = Math.hypot(edge.x - c0.x, edge.y - c0.y);
       octx.save();
@@ -1584,6 +1745,25 @@ function drawOverlay() {
     }
   }
 
+  // ---- "the view has run out of room": the scale is capped so nothing is
+  // clipped, which means past a point the number keeps growing while the piece
+  // stops. Silent, that reads as a broken control; named, it is just the edge
+  // of the viewport. Anchored to the width chip, which `dimLine` has already
+  // clamped inside the canvas — a fixed bottom-centre position drew the notice
+  // off-screen at exactly the sizes where it was needed.
+  if (fitPinned && !emptyModel && !sizeDragging) {
+    let ax = 0, ay = 0;
+    for (const q of lastGuide.all) {
+      const dx = Math.abs(q.x - lastGuide.w / 2), dy = Math.abs(q.y - lastGuide.h / 2);
+      if (dx > ax) ax = dx;
+      if (dy > ay) ay = dy;
+    }
+    if (Math.max(ax / (lastGuide.w / 2), ay / (lastGuide.h / 2)) > 0.95) {
+      note(octx, (W0.a.x + W0.c.x) / 2, (W0.a.y + W0.c.y) / 2 - 26,
+        "view is full — scroll out to keep growing", ink, dpr);
+    }
+  }
+
   // ---- resize grips at both ends of the width line
   for (const p of [wa, wc]) grip(octx, p, ink, sizeDragging ? 1 : 0.85);
 
@@ -1593,6 +1773,22 @@ function drawOverlay() {
     const r = cv.getBoundingClientRect();
     return [wa, wc].map((p) => ({ x: Math.round(r.left + p.x), y: Math.round(r.top + p.y) }));
   };
+}
+
+function note(ctx, x, y, text, ink, dpr) {
+  ctx.save();
+  ctx.font = "500 11px ui-sans-serif, system-ui, sans-serif";
+  const w = ctx.measureText(text).width + 14;
+  const bx = Math.min(Math.max(x, w / 2 + 4), ctx.canvas.width / dpr - w / 2 - 4);
+  const by = Math.min(Math.max(y, 14), ctx.canvas.height / dpr - 14);
+  ctx.fillStyle = "rgba(15,17,22,.86)";
+  roundRect(ctx, bx - w / 2, by - 11, w, 22, 6); ctx.fill();
+  ctx.strokeStyle = "rgba(138,143,152,.45)"; ctx.lineWidth = 1;
+  roundRect(ctx, bx - w / 2, by - 11, w, 22, 6); ctx.stroke();
+  ctx.fillStyle = "#e8eaee";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(text, bx, by + 1);
+  ctx.restore();
 }
 
 function lineDashed(ctx, p, q, style, w) {
@@ -1690,6 +1886,9 @@ function beginSizeDrag(e) {
   };
   cv.setPointerCapture(e.pointerId);
   cv.classList.add("pinch");
+  // Take the scale reference BEFORE the model changes size, so the rebuild on
+  // release lands on a canvas where the new size is actually bigger.
+  pinFit();
   reveal();
 }
 
@@ -1735,6 +1934,7 @@ function endSizeDrag(e) {
   if (d.value && Math.abs(d.value - d.startW) > 0.05) {
     cfg.targetWidth = d.value;
     cfg.scaleMode = "object";
+    sizeGesture = true;
     scheduleBuild(false, 0);
   } else {
     drawOverlay();

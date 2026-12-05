@@ -121,6 +121,17 @@ slightly higher ambient so the underside of the plate does not go flat.
   exports as 2 filaments, not 3). The capability is not removed — any hex is
   still valid in the model and the 3MF writer; a saved config is snapped to the
   nearest filament on load, so it can never point at a spool that is not there.
+- **The camera pins its scale during a resize** — the renderer re-fits the model
+  to the viewport every frame, which is right for orbiting but makes a resize
+  cancel itself out: a 38% larger piece gets a 38% smaller fit and occupies
+  exactly the same pixels, so "bigger" looks identical. `fitUnits` decouples the
+  two, so px-per-mm stays constant across a run of size edits and the growth is
+  visible. The multiplier is capped at the point where the piece reaches the
+  frame (measured from the projected hull, recomputed per scene, because a
+  design that grows also grows on its other axis); past that the overlay says
+  "view is full — scroll out to keep growing" rather than letting a stalled
+  number read as a broken control. A view preset, a reset or a text/font change
+  releases the pin and re-frames.
 - **Scaling is whole-object** — dragging a size handle (or typing a width)
   scales every millimetre input together: type, outline, plate thickness, relief
   height, icon, lug wall. That is what "make it bigger" means, and it is
