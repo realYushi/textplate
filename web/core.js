@@ -934,7 +934,7 @@ function buildOnce(cfg, font, opts = {}) {
     else if (c.ringSide === "right") { cx = b.x1 + off; cy = (b.y0 + b.y1) / 2; }
     else if (c.ringSide === "top") { cx = (b.x0 + b.x1) / 2; cy = b.y1 + off; }
     else throw new Error(`bad ringSide ${c.ringSide}`);
-    [ear, hole] = makeEar(c, cx, cy, rOut);
+    [ear, hole] = makeEar(c, cx, cy, rOut, c.ringSide);
   } else if (c.ring && mode === "floating") {
     warn.push("floating mode ignores the keyring tab (no plate to attach it to)");
   }
@@ -1124,7 +1124,16 @@ export function buildModel(cfg, font, opts = {}) {
 
 const round = (v) => Math.round(v * 100) / 100;
 
-function makeEar(c, cx, cy, rOut) {
+/**
+ * The keyring ear, drawn for a lug centred at (cx, cy).
+ *
+ * `dir` points from the lug TOWARD the plate. Every connector below used to be
+ * written as "+X from the lug", which is right only for a lug on the left: on
+ * the right the paddle pointed away from the plate and read as a prong, and on
+ * top it hung in the air above the plate with no connection at all. Passing the
+ * direction in is what makes the three sides the same part rotated.
+ */
+function makeEar(c, cx, cy, rOut, dir) {
   const rIn = c.ringHole / 2;
   let ear, hole;
   if (c.ringStyle === "slot") {
@@ -1150,7 +1159,25 @@ function makeEar(c, cx, cy, rOut) {
     ear = boolOp(ear, [[[[cx, cy - rOut], [cx + padW, cy - rOut * 0.72],
                         [cx + padW, cy + rOut * 0.72], [cx, cy + rOut]]]], "union");
   }
-  return [ear, hole];
+  // Rotate the whole lug so its connector faces the plate. Done as a rotation
+  // (rather than three hand-written variants) so the shapes cannot drift apart,
+  // and the paddle's rounded corners stay exactly where they were.
+  //
+  // The connectors above are built along +X with their width in Y, so rotating
+  // by 180 deg for a right-hand lug is exact; for a top lug the plate is BELOW
+  // the lug (-Y), which is +X rotated by -90 deg.
+  if (dir === "left") return [ear, hole];                 // connector already +X
+  const deg = dir === "right" ? 180 : dir === "top" ? -90 : 0;
+  if (!deg) throw new Error(`bad ear direction ${dir}`);
+  const rad = (deg * Math.PI) / 180, co = Math.cos(rad), si = Math.sin(rad);
+  // `ear` is a polygon list (groups of rings) but `hole` is a bare group — the
+  // two shapes are built at different depths above, so normalise rather than
+  // assuming one.
+  const rotPolys = (polys) => mapRings(polys, ([x, y]) => {
+    const dx = x - cx, dy = y - cy;
+    return [cx + dx * co - dy * si, cy + dx * si + dy * co];
+  });
+  return [rotPolys(ear), rotPolys([hole])[0]];
 }
 
 /**

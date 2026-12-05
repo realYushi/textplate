@@ -120,6 +120,61 @@ for (const [name, cfg] of Object.entries(cases)) {
   }
 }
 
+/* ---- keyring ear geometry ------------------------------------------------ */
+/**
+ * The ear has to be ATTACHED, and the three sides have to be the same part
+ * rotated. Both properties were broken while every mesh above still audited
+ * clean: closed solids that merely float next to the plate pass a manifoldness
+ * check just as well as ones welded to it. Hence these two checks.
+ */
+{
+  const problems = [];
+  // 1. connectivity: the plate must be ONE closed shell. If the lug is detached
+  //    it is a separate shell inside the same mesh, so counting connected
+  //    components catches it without needing to know where the ear is.
+  const shells = (mesh) => {
+    const parent = new Int32Array(mesh.verts.length).map((_, i) => i);
+    const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    const join = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+    for (const t of mesh.tris) { join(t[0], t[1]); join(t[1], t[2]); }
+    const used = new Set();
+    for (const t of mesh.tris) used.add(find(t[0]));
+    return used.size;
+  };
+  for (const side of ["left", "right", "top"]) {
+    for (const style of ["tab", "slot", "hole"]) {
+      const model = core.buildModel({ ring: true, ringSide: side, ringStyle: style }, font, { emojiFont });
+      const base = model.parts.find((p) => p.name === "base");
+      const n = shells(core.extrudePart(base));
+      if (n !== 1) problems.push(`${side}/${style} plate is ${n} separate shells (lug not attached?)`);
+    }
+  }
+  // 2. symmetry: left and right must produce the same footprint. The lug used to
+  //    be drawn with its connector always pointing +X, so "right" added a prong
+  //    and came out 5 mm wider than "left".
+  for (const style of ["tab", "slot", "hole"]) {
+    const l = core.buildModel({ ring: true, ringSide: "left", ringStyle: style }, font, { emojiFont }).info;
+    const r = core.buildModel({ ring: true, ringSide: "right", ringStyle: style }, font, { emojiFont }).info;
+    if (Math.abs(l.plateW - r.plateW) > 0.05 || Math.abs(l.plateH - r.plateH) > 0.05) {
+      problems.push(`${style}: left ${l.plateW}x${l.plateH} vs right ${r.plateW}x${r.plateH}`);
+    }
+  }
+  // 3. top goes above: taller than wide is wrong for this text, so assert the
+  //    plate GREW in the direction the lug was placed.
+  const plain = core.buildModel({ ring: true, ringSide: "left" }, font, { emojiFont }).info;
+  const top = core.buildModel({ ring: true, ringSide: "top" }, font, { emojiFont }).info;
+  if (!(top.plateH > plain.plateH + 2)) problems.push(`top lug did not extend the plate in Y (${plain.plateH} -> ${top.plateH})`);
+  const right = core.buildModel({ ring: true, ringSide: "right" }, font, { emojiFont }).info;
+  if (!(right.plateW > plain.plateW - 0.01)) problems.push(`right lug did not extend the plate in X`);
+
+  if (problems.length) {
+    failures++;
+    console.log("FAIL  keyring ear        " + problems.join("; "));
+  } else {
+    console.log("PASS  keyring ear        attached and symmetric on all 3 sides x 3 styles");
+  }
+}
+
 /* ---- 3MF packaging: colours must reach the slicer palette ---------------- */
 {
   const model = core.buildModel({}, font, { emojiFont });
