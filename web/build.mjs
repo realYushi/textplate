@@ -18,30 +18,37 @@ const app = read("app.js");
 
 /* ---- fonts -> data URLs, keyed by the names app.js asks for ---- */
 /*
- * Text fonts are base64'd as-is (they are small). The emoji font is ~2 MB of
- * outlines and base64 alone would add 33%, so it is stored pre-deflated and
- * tagged `;deflate` — `loadFont` inflates it with fflate before parsing.
+ * Every font is stored pre-deflated and tagged `;deflate`; `loadFont` inflates
+ * it with fflate before parsing. This is not only for the emoji face: TrueType
+ * outlines are mostly repeated table data, so the whole set compresses ~46%
+ * (2.41 MB of TTF -> 1.74 MB of base64, against 3.21 MB base64'd raw), and the
+ * built file has to fit on a USB stick and open instantly.
  */
 const fontDir = path.join(here, "fonts");
 const fontFiles = fs.readdirSync(fontDir).filter((f) => /\.(ttf|otf)$/i.test(f));
 const fontMap = {};
 const EMOJI_FONT = "NotoEmoji";
+let fontRaw = 0, fontPacked = 0;
 for (const f of fontFiles) {
   const name = f.replace(/^f_/, "").replace(/\.(ttf|otf)$/i, "");
   const buf = fs.readFileSync(path.join(fontDir, f));
+  // RAW deflate: fflate.inflateSync expects no zlib header/adler32 wrapper.
+  const packed = zlib.deflateRawSync(buf, { level: 9 });
+  fontMap[name] = "data:font/ttf;deflate;base64," + packed.toString("base64");
+  fontRaw += buf.length;
+  fontPacked += fontMap[name].length;
   if (name === EMOJI_FONT) {
-    // RAW deflate: fflate.inflateSync expects no zlib header/adler32 wrapper.
-    const packed = zlib.deflateRawSync(buf, { level: 9 });
-    fontMap[name] = "data:font/ttf;deflate;base64," + packed.toString("base64");
     console.log(
       `  emoji font: ${(buf.length / 1e6).toFixed(2)} MB -> ` +
       `${(packed.length / 1e6).toFixed(2)} MB deflated ` +
       `(${(fontMap[name].length / 1e6).toFixed(2)} MB in the bundle)`,
     );
-  } else {
-    fontMap[name] = "data:font/ttf;base64," + buf.toString("base64");
   }
 }
+console.log(
+  `  ${fontFiles.length} fonts: ${(fontRaw / 1e6).toFixed(2)} MB raw -> ` +
+  `${(fontPacked / 1e6).toFixed(2)} MB inlined`,
+);
 
 /* ---- libraries, in classic-script order ---- */
 const libs = ["clipper.js", "opentype.min.js", "earcut.min.js", "fflate.min.js"]

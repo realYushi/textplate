@@ -26,7 +26,7 @@ style, the four filaments and the keyring. That is enough for a finished
 keychain, and it is one scroll instead of three tabs.
 
 **Advanced** (the switch in the header) adds the controls that have a good
-default — own font file, per-line size, line gap, tracking, curve, align,
+default — per-line size, line gap, tracking, curve, align,
 uppercase, icon size and side, margin, plate and relief height, inlay, max
 width, and the magnet pockets. It splits the panel back into the Text / Style /
 Ring tabs.
@@ -97,10 +97,16 @@ slightly higher ambient so the underside of the plate does not go flat.
 
 - **Text** — up to N lines, per-line size, tracking, line gap, left/center/right
   alignment, uppercase, and arched text (curve slider, ±150°).
-- **Fonts** — 7 bundled (DynaPuff, Luckiest Guy, Titan One, Fredoka, Chewy,
-  Righteous, Bubblegum Sans) plus any `.ttf`/`.otf` you drop on the window.
-- **Icons** — placed left / right / above / below the text. The icon 
-  *shapes* are emoji, not procedural artwork (see below).
+- **Fonts** — 21 bundled display faces (Titan One, Luckiest Guy, Alfa Slab One,
+  Archivo Black, Bowlby One, Lilita One, DynaPuff, Fredoka, Bubblegum Sans,
+  Chewy, Bangers, Bakbak One, Bungee, Ranchers, Righteous, Chango, Sigmar One,
+  Fugaz One, Shrikhand, Rubik Mono One, and the emoji face). The picker draws
+  each name in its own typeface, so choosing is looking, not guessing.
+  Loading your own file is gone: it needed a second font path, a drag target
+  and a "did it work?" label, and the bundled set covers the styles people were
+  dropping in.
+- **Icons** — one text field, placed left / right / above / below the text.
+  The icon *shapes* are emoji, not procedural artwork (see below).
 - **Colours are four filaments** — red `#D6202A`, white `#FFFFFF`, blue
   `#1B4EA0`, black `#1A1A1A`, picked from a swatch row for the plate, the text
   and the icon. A short list rather than a free colour input on purpose: a 3MF

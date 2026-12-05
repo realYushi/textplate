@@ -22,14 +22,55 @@ const $ = (id) => document.getElementById(id);
 const FONT_DIR = "fonts/";
 const EMOJI_FONT = "NotoEmoji";
 const fontFiles = {
-  DynaPuff: "f_DynaPuff.ttf",
-  LuckiestGuy: "f_LuckiestGuy.ttf",
+  // chunky / bold
   TitanOne: "f_TitanOne.ttf",
+  LuckiestGuy: "f_LuckiestGuy.ttf",
+  AlfaSlabOne: "f_AlfaSlabOne.ttf",
+  ArchivoBlack: "f_ArchivoBlack.ttf",
+  BowlbyOne: "f_BowlbyOne.ttf",
+  LilitaOne: "f_LilitaOne.ttf",
+  // playful
+  DynaPuff: "f_DynaPuff.ttf",
   Fredoka: "f_Fredoka.ttf",
-  Chewy: "f_Chewy.ttf",
-  Righteous: "f_Righteous.ttf",
   BubblegumSans: "f_BubblegumSans.ttf",
+  Chewy: "f_Chewy.ttf",
+  Bangers: "f_Bangers.ttf",
+  BakbakOne: "f_BakbakOne.ttf",
+  // character
+  Bungee: "f_Bungee.ttf",
+  Ranchers: "f_Ranchers.ttf",
+  Righteous: "f_Righteous.ttf",
+  Chango: "f_Chango.ttf",
+  SigmarOne: "f_SigmarOne.ttf",
+  FugazOne: "f_FugazOne.ttf",
+  Shrikhand: "f_Shrikhand.ttf",
+  RubikMonoOne: "f_RubikMonoOne.ttf",
   NotoEmoji: "NotoEmoji.ttf",
+};
+
+/** Human labels for the font picker; the key is what `cfg.font` stores. */
+const FONT_LABELS = {
+  TitanOne: "Titan One",
+  LuckiestGuy: "Luckiest Guy",
+  AlfaSlabOne: "Alfa Slab One",
+  ArchivoBlack: "Archivo Black",
+  BowlbyOne: "Bowlby One",
+  LilitaOne: "Lilita One",
+  DynaPuff: "DynaPuff",
+  Fredoka: "Fredoka",
+  BubblegumSans: "Bubblegum Sans",
+  Chewy: "Chewy",
+  Bangers: "Bangers",
+  BakbakOne: "Bakbak One",
+  Bungee: "Bungee",
+  Ranchers: "Ranchers",
+  Righteous: "Righteous",
+  Chango: "Chango",
+  SigmarOne: "Sigmar One",
+  FugazOne: "Fugaz One",
+  Shrikhand: "Shrikhand",
+  RubikMonoOne: "Rubik Mono One",
+  NotoEmoji: "Emoji only",
 };
 
 const fontCache = new Map();
@@ -490,10 +531,83 @@ function updateModeHint() {
   }
 }
 
+/**
+ * Populate the font picker from the bundled font map.
+ *
+ * The picker used to be a hand-written <option> list in the markup, separate
+ * from the `fontFiles` table the loader actually uses. Adding a font meant
+ * editing both, and forgetting left the font bundled but unreachable.
+ */
+function buildFontList() {
+  const sel = $("font");
+  sel.innerHTML = "";
+  for (const name of Object.keys(fontFiles)) {
+    if (name === EMOJI_FONT) continue;      // emoji face, not a text face
+    const o = new Option(FONT_LABELS[name] || name, name);
+    // Show each name in its own face, so the list reads as samples instead of
+    // as 19 words to guess from. Costs nothing extra: the @font-face rules
+    // below point at the SAME data URL the loader already holds.
+    o.style.fontFamily = `kg-${name}, ui-sans-serif`;
+    sel.append(o);
+  }
+  // After the first paint: the picker's option text is the only thing that
+  // needs these faces, and inflating 2.4 MB must not delay the preview.
+  requestAnimationFrame(() => requestAnimationFrame(() => installFontFaces()));
+}
+
+/**
+ * Paint the picker's own label in the chosen face.
+ *
+ * A closed <select> renders the selected option's text with the SELECT's
+ * font-family, not the option's, so without this the control reads "Bungee" in
+ * the UI font while the list reads it in Bungee — the sample only shows up
+ * after you open the list.
+ */
+function paintFontLabel() {
+  const sel = $("font");
+  if (!sel) return;
+  const known = Object.prototype.hasOwnProperty.call(fontFiles, sel.value);
+  sel.style.fontFamily = known && sel.value !== EMOJI_FONT
+    ? `kg-${sel.value}, ui-sans-serif` : "";
+}
+
+/**
+ * Expose every bundled face to CSS under a private family name.
+ *
+ * The inlined data URLs are RAW-DEFLATED (a `;deflate` marker) so CSS url()
+ * cannot consume them — only `decodeFontUrl` can. So the bytes are inflated
+ * here and handed to CSS through the FontFace API, which also means the bundle
+ * still carries exactly one copy of each font rather than a compressed one for
+ * the loader and an uncompressed one for CSS.
+ *
+ * Deferred and non-blocking: this is only needed to paint the font picker's
+ * option text, so it must not delay the first build or the preview.
+ */
+let fontFacesInstalled = false;
+async function installFontFaces() {
+  if (fontFacesInstalled) return;
+  fontFacesInstalled = true;
+  for (const [name, url] of Object.entries(fontFiles)) {
+    if (name === EMOJI_FONT) continue;
+    try {
+      const bytes = decodeFontUrl(url);
+      if (!bytes) continue;                       // fetched at runtime instead
+      const face = new FontFace(`kg-${name}`, bytes.buffer.slice(
+        bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      await face.load();
+      document.fonts.add(face);
+    } catch { /* a face that will not load just falls back in the picker */ }
+  }
+}
+
 const initUI = () => {
   initTheme();
   bindText("text", "text");
+  buildFontList();
   bindSelect("font", "font");
+  paintFontLabel();
+  $("font").addEventListener("change", paintFontLabel);
+  requestAnimationFrame(() => requestAnimationFrame(paintFontLabel));
   bindRange("sizeLine1", "sizeLine1", (v) => v.toFixed(2) + " mm");
   bindRange("sizeLine2", "sizeLine2", (v) => v.toFixed(2) + " mm");
   bindCheck("sizeAuto", "sizeAuto");
@@ -599,23 +713,6 @@ const initUI = () => {
     selectTab(tabs[j], true);
   });
 
-  // font file input + drag&drop
-  // The visible control is a button; the real input is visually hidden but
-  // remains the keyboard- and screen-reader-reachable element.
-  $("fontfilebtn").addEventListener("click", () => $("fontfile").click());
-  $("fontfile").addEventListener("change", async (e) => {
-    const f = e.target.files[0];
-    if (f) await useFontFile(f);
-  });
-  const drop = $("drop");
-  addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("on"); });
-  addEventListener("dragleave", () => drop.classList.remove("on"));
-  addEventListener("drop", async (e) => {
-    e.preventDefault(); drop.classList.remove("on");
-    const f = [...e.dataTransfer.files].find((x) => /\.(ttf|otf)$/i.test(x.name));
-    if (f) await useFontFile(f);
-  });
-
   // view buttons
   $("btnSpin").onclick = () => setSpin(!spin);
   // The view presets re-frame, so they clear any pan as well: after panning to
@@ -639,27 +736,6 @@ const initUI = () => {
   syncDependentRows();
   updateLegend();
 };
-
-async function useFontFile(file) {
-  const buf = await file.arrayBuffer();
-  const parsed = globalThis.opentype.parse(buf);
-  const name = file.name.replace(/\.(ttf|otf)$/i, "");
-  fontCache.set(name, parsed);
-  const sel = $("font");
-  if (![...sel.options].some((o) => o.value === name)) {
-    sel.append(new Option(name, name));
-  }
-  sel.value = name;
-  cfg.font = name;
-  font = parsed;
-  // The label doubles as the confirmation that the file was actually picked up;
-  // a file dialog that closes with nothing on screen changing reads as a bug.
-  const label = $("fontfileName");
-  if (label) label.textContent = file.name;
-  const btn = $("fontfilebtn");
-  if (btn) btn.textContent = name;
-  scheduleBuild(false, 0);
-}
 
 /* --------------------------------------------------------------- pipeline */
 
