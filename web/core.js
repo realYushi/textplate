@@ -825,6 +825,10 @@ function buildOnce(cfg, font, opts = {}) {
   const fast = !!opts.fast;
   const fitBias = opts._fitBias || 1;
   const warn = [];
+  // Notes describe what the build DID (a pocket was cut, the text was scaled to
+  // fit). They are not problems, and mixing them into the same list as
+  // "this will not print" made every magnet keychain look broken.
+  const notes = [];
   const c = { ...DEFAULTS, ...cfg };
   const text = (c.text ?? "").replace(/\s+$/, "");
   if (!text.trim()) throw new Error("text is empty");
@@ -1053,7 +1057,7 @@ function buildOnce(cfg, font, opts = {}) {
       }
     }
     parts.splice(0, parts.length, ...rebuilt, ...parts.filter((p) => !SHELLS.has(p.name)));
-    warn.push(`${n}× magnet pocket Ø${c.magnetDiameter} × ${depth.toFixed(2)} mm (underside)`);
+    notes.push(`${n}× magnet pocket Ø${c.magnetDiameter} × ${depth.toFixed(2)} mm (underside)`);
   }
 
   // Final hygiene pass: every part must extrude to a watertight shell, with no
@@ -1084,7 +1088,7 @@ function buildOnce(cfg, font, opts = {}) {
       }
     }
   }
-  return { cfg: c, parts, info, warnings: warn, fitted: f };
+  return { cfg: c, parts, info, warnings: warn, notes, fitted: f };
 }
 
 /**

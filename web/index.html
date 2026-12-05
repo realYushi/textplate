@@ -308,6 +308,10 @@
     padding: 9px 12px; border-radius: 10px; font-size: 12px; display: none;
   }
   .warnbox div { padding: 2px 0; }
+  .warnbox div.note { color: var(--dim2); }
+  /* Notes only — nothing is wrong, so drop the alert colour entirely. */
+  .warnbox.calm { background: var(--glass); border-color: var(--line); color: var(--dim);
+                  backdrop-filter: blur(8px); }
   .legend {
     position: absolute; right: 14px; bottom: 14px; display: flex; gap: 10px;
     background: var(--glass); backdrop-filter: blur(8px); padding: 7px 11px; border-radius: 9px;

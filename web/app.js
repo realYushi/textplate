@@ -859,7 +859,8 @@ async function doBuild() {
     const tris = scene.count;
     const ms = Math.round(performance.now() - t0);
     lastBuildMs = ms;
-    const warn = model.warnings.length;
+    const warn = model.warnings;   // an ARRAY; `.length` is used by the legend dot
+    const nWarn = warn.length;
     $("stat").innerHTML =
       `<b>${model.info.plateW.toFixed(1)} × ${model.info.plateH.toFixed(1)} × ${model.info.maxZ.toFixed(1)} mm</b>`
       + `<i>·</i>${model.info.parts.length} part${model.info.parts.length > 1 ? "s" : ""}`
@@ -874,10 +875,19 @@ async function doBuild() {
       const b = $(id);
       if (b) b.disabled = emptyModel;
     }
+    // Two different things were sharing one yellow box: real problems ("this
+    // will not print") and plain facts ("a pocket was cut here"). The facts get
+    // their own quiet style, because a warning colour on a normal magnet
+    // keychain trains the user to ignore the box entirely.
     const wb = $("warnbox");
-    if (warn) {
+    const notes = model.notes || [];
+    if (nWarn || notes.length) {
       wb.style.display = "block";
-      wb.innerHTML = model.warnings.map((w) => `<div>⚠️ ${w}</div>`).join("");
+      // Neutral when everything in the box is just information; amber only when
+      // something will actually print wrong.
+      wb.classList.toggle("calm", !nWarn);
+      wb.innerHTML = warn.map((w) => `<div>⚠️ ${w}</div>`).join("")
+        + notes.map((n) => `<div class="note">${n}</div>`).join("");
     } else {
       wb.style.display = "none";
     }
