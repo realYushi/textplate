@@ -50,6 +50,26 @@ console.log(
   `${(fontPacked / 1e6).toFixed(2)} MB inlined`,
 );
 
+/*
+ * The font table in app.js and the files on disk are two lists that have to
+ * agree, and nothing enforced it: a font added to the table without its TTF is
+ * silently absent from the picker, and a TTF dropped in without a table entry is
+ * inlined and unreachable. Both are one line to fix and invisible otherwise.
+ */
+{
+  const declared = [...app.matchAll(/^\s{2}([A-Za-z0-9]+): "f_/gm)].map((m) => m[1]);
+  const onDisk = fontFiles
+    .filter((f) => f.startsWith("f_"))
+    .map((f) => f.replace(/^f_/, "").replace(/\.(ttf|otf)$/i, ""));
+  const missing = declared.filter((n) => !onDisk.includes(n));
+  const unlisted = onDisk.filter((n) => !declared.includes(n));
+  if (missing.length || unlisted.length) {
+    if (missing.length) console.error(`  ! in the font table but no file: ${missing.join(", ")}`);
+    if (unlisted.length) console.error(`  ! file on disk but not in the table: ${unlisted.join(", ")}`);
+    process.exit(1);
+  }
+}
+
 /* ---- libraries, in classic-script order ---- */
 const libs = ["clipper.js", "opentype.min.js", "earcut.min.js", "fflate.min.js"]
   .map((f) => `<script>/* ${f} */\n${read("libs/" + f)}\n</script>`)
