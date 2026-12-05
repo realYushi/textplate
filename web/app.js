@@ -1346,7 +1346,12 @@ function resizeOverlay() {
   // came out twice its intended distance from the origin and ran off the
   // canvas: `screenGuide` was asked for device dimensions and the results were
   // then drawn through the dpr transform.
-  const r = ov.getBoundingClientRect();
+  // Measure the VIEW canvas, not the overlay. Sizing the overlay from its own
+  // bounding box is a feedback loop: once an explicit pixel width is set it
+  // overrides `inset: 0`, so a narrower window never shrinks it — measured, the
+  // overlay stayed 1196 px wide on a 420 px stage and drew the guide below the
+  // visible area.
+  const r = cv.getBoundingClientRect();
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.round(r.width * dpr));
   const h = Math.max(1, Math.round(r.height * dpr));
@@ -1419,7 +1424,7 @@ function guideScreen(cssW, cssH) {
  * two end points are slid onto that line. Returns the segment plus its outward
  * normal, which the drag also uses.
  */
-function dimLine(p1, p2, all, off) {
+function dimLine(p1, p2, all, off, bounds) {
   let dx = p2.x - p1.x, dy = p2.y - p1.y;
   const len = Math.hypot(dx, dy) || 1;
   dx /= len; dy /= len;
@@ -1446,8 +1451,23 @@ function dimLine(p1, p2, all, off) {
   for (const q of all) { const t = q.x * nx + q.y * ny; if (t > far) far = t; }
   const d1 = far - (p1.x * nx + p1.y * ny) + off;
   const d2 = far - (p2.x * nx + p2.y * ny) + off;
-  const a = { x: p1.x + nx * d1, y: p1.y + ny * d1 };
-  const c = { x: p2.x + nx * d2, y: p2.y + ny * d2 };
+  let a = { x: p1.x + nx * d1, y: p1.y + ny * d1 };
+  let c = { x: p2.x + nx * d2, y: p2.y + ny * d2 };
+  // On a short viewport there is no room outside the piece: the renderer fits
+  // the model to 90% of the canvas, and the guide needs that last 10% plus 18
+  // px that are not there. Slide the line back inside the canvas, keeping it
+  // parallel — a dimension drawn off-screen is worse than one drawn close.
+  if (bounds) {
+    const over = Math.max(0,
+      Math.max(bounds.x0 - a.x, bounds.x0 - c.x),
+      Math.max(a.x - bounds.x1, c.x - bounds.x1),
+      Math.max(bounds.y0 - a.y, bounds.y0 - c.y),
+      Math.max(a.y - bounds.y1, c.y - bounds.y1));
+    if (over > 0) {
+      a = { x: a.x + nx * -over, y: a.y + ny * -over };
+      c = { x: c.x + nx * -over, y: c.y + ny * -over };
+    }
+  }
   return { a, c, n: { x: nx, y: ny }, d: { x: dx, y: dy }, len };
 }
 
@@ -1462,8 +1482,10 @@ function drawOverlay() {
   const { bl, br, tl } = lastGuide;
   // Two ends of the width edge. Drawn as an L of dimension lines outside the
   // silhouette so the reading never covers the piece.
-  const ink = "rgba(138,143,152,.95)";
-  const halo = "rgba(15,17,22,.55)";
+  // Ink has to read on both themes. On the light stage the mid-grey that works
+  // on the dark one is a 2.5:1 whisper, so pick a darker grey there.
+  const ink = theme === "light" ? "rgba(96,102,112,.98)" : "rgba(150,156,166,.95)";
+  const halo = theme === "light" ? "rgba(255,255,255,.75)" : "rgba(15,17,22,.55)";
   octx.setTransform(dpr, 0, 0, dpr, 0, 0);
   octx.lineWidth = 1.25;
   octx.strokeStyle = ink;
@@ -1473,14 +1495,15 @@ function drawOverlay() {
 
   const off = 18;   // clearance beyond the projected silhouette
   // ---- width
-  const W = dimLine(bl, br, lastGuide.all, off);
+  const vb = { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 };
+  const W = dimLine(bl, br, lastGuide.all, off, vb);
   lineDashed(octx, W.a, W.c, halo, 2.5);
   lineDashed(octx, W.a, W.c, ink, 1);
   tick(octx, bl, W.a, ink); tick(octx, br, W.c, ink);
   chip(octx, (W.a.x + W.c.x) / 2, (W.a.y + W.c.y) / 2, model.info.plateW.toFixed(1) + " mm", dpr);
 
   // ---- depth (the other footprint axis)
-  const D = dimLine(bl, tl, lastGuide.all, off);
+  const D = dimLine(bl, tl, lastGuide.all, off, vb);
   lineDashed(octx, D.a, D.c, halo, 2.5);
   lineDashed(octx, D.a, D.c, ink, 1);
   tick(octx, bl, D.a, ink); tick(octx, tl, D.c, ink);
@@ -1577,7 +1600,7 @@ function gripAt(clientX, clientY) {
 /** The two ends of the drawn width dimension line, in overlay pixels. */
 function widthLine() {
   const { bl, br, all } = lastGuide;
-  const W = dimLine(bl, br, all, 18);
+  const W = dimLine(bl, br, all, 18, { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 });
   return { a: W.a, c: W.c, d: W.d, len: W.len };
 }
 
