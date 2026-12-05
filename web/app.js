@@ -1103,6 +1103,13 @@ cv.addEventListener("pointerdown", (e) => {
   // not resume on release: once you have aimed the model by hand, a spin
   // restarting a moment later would undo the aim. Press the spin button again.
   if (spin) setSpin(false);
+  // A grip wins over the camera: it is a small target the user aimed at
+  // deliberately, and orbiting when you meant to resize is the worse mistake.
+  if (e.button === 0 && gripAt(e.clientX, e.clientY)) {
+    beginSizeDrag(e);
+    reveal();
+    return;
+  }
   // Right button (2) or middle (1) pans. Left (0) orbits — the behaviour people
   // already have in their fingers.
   panning = e.button === 2 || e.button === 1;
@@ -1114,15 +1121,22 @@ cv.addEventListener("pointerdown", (e) => {
   reveal();
 });
 cv.addEventListener("pointerup", (e) => {
+  if (sizeDragging) { endSizeDrag(e); dragging = false; panning = false; return; }
   dragging = false; panning = false;
   cv.classList.remove("drag", "pan");
   try { cv.releasePointerCapture(e.pointerId); } catch { /* already released */ }
   sharpeningTimer = setTimeout(() => { if (quality !== 1) { quality = 1; dirty = true; } }, 90);
 });
 cv.addEventListener("pointercancel", () => {
-  dragging = false; panning = false; cv.classList.remove("drag", "pan");
+  if (sizeDragging) { endSizeDrag({ pointerId: -1 }); }
+  dragging = false; panning = false; cv.classList.remove("drag", "pan", "pinch");
 });
 cv.addEventListener("pointermove", (e) => {
+  if (sizeDragging) { moveSizeDrag(e); return; }
+  if (!dragging && !panning) {
+    // hover feedback on the grips, so they are discoverable before a click
+    cv.classList.toggle("pinch", !!gripAt(e.clientX, e.clientY));
+  }
   if (panning) {
     // The model follows the pointer. Signs were measured, not assumed: screen X
     // is not flipped, but screen Y is (`ay = (my - py) * fit + oy`), so the
@@ -1300,7 +1314,312 @@ function frame(now) {
   });
   const work = performance.now() - t0;
   adaptMoveBudget(work);
+  drawOverlay();
 }
+
+/* -------------------------------------------------------- size overlay
+ *
+ * The model is printed at a physical size, so the canvas says what that size is
+ * in millimetres and lets it be dragged. Three decisions worth recording:
+ *
+ *  • The guide is drawn from the SAME camera projection the renderer uses
+ *    (`screenGuide` in core.js), not re-derived here. A second, plausible
+ *    projection agrees at the default angle and disagrees elsewhere, and the
+ *    symptom is a handle that does not sit where it was grabbed.
+ *
+ *  • The overlay is its own canvas. The model canvas is deliberately redrawn at
+ *    a reduced resolution while dragging (that is the lag fix), and the
+ *    dimension text would go soft with it — plus this way a pointer move
+ *    updates the number without re-rasterising geometry.
+ *
+ *  • Dragging maps pointer travel onto the projected WIDTH EDGE, so the handles
+ *    follow the pointer at any orientation: drag along the line the number is
+ *    printed beside, and the plate grows along that line.
+ */
+const ov = $("ov");
+const octx = ov.getContext("2d");
+let ovW = 0, ovH = 0;
+
+function resizeOverlay() {
+  // Backing store at device resolution, but ALL geometry below is in CSS
+  // pixels with a `dpr` transform. Mixing the two spaces is how the guide first
+  // came out twice its intended distance from the origin and ran off the
+  // canvas: `screenGuide` was asked for device dimensions and the results were
+  // then drawn through the dpr transform.
+  const r = ov.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(r.width * dpr));
+  const h = Math.max(1, Math.round(r.height * dpr));
+  if (w !== ovW || h !== ovH) {
+    ovW = w; ovH = h; ov.width = w; ov.height = h;
+  }
+  ov.style.width = r.width + "px";
+  ov.style.height = r.height + "px";
+  return { w, h, dpr, cssW: Math.max(1, r.width), cssH: Math.max(1, r.height) };
+}
+
+/** The footprint corners of the model, at the top face, in world space. */
+/**
+ * The eight corners of the model's bounding box.
+ *
+ * Both top and bottom faces are sampled, because the silhouette that has to be
+ * cleared is the projection of ALL of them: the plate is extruded upward and
+ * the camera looks down, so the near bottom edge projects LOWER on screen than
+ * the top edge it sits under. A guide placed outside the top face alone ran
+ * straight through the plate — measured at the default view, the bottom edge
+ * was 30 px below where the top-face corners put it.
+ */
+function guidePoints() {
+  if (!scene || !scene.bounds) return null;
+  const b = scene.bounds;
+  const out = [];
+  for (const z of [b.lo2, b.hi2]) {
+    out.push([b.lo0, b.lo1, z], [b.hi0, b.lo1, z], [b.lo0, b.hi1, z], [b.hi0, b.hi1, z]);
+  }
+  return out;
+}
+
+/**
+ * Project the guide points and remember the result, because the pointer
+ * handlers need the same numbers the overlay drew.
+ */
+function guideScreen(cssW, cssH) {
+  const gp = guidePoints();
+  if (!gp) return null;
+  const res = screenGuide(scene, gp, {
+    width: cssW, height: cssH,
+    azimuth, elevation, zoom, panX, panY,
+  });
+  if (!res.ok) return null;
+  // pts = [lo: bl br tl tr, hi: bl br tl tr]
+  const lo = res.pts.slice(0, 4), hi = res.pts.slice(4);
+  const all = res.pts;
+  // `hull` is every projected vertex: the dimension lines have to clear the
+  // actual silhouette (text bumps, the lug), which the eight bbox corners do
+  // not describe — that is why a corner-based offset still crossed the plate.
+  //
+  // The anchors are the BOTTOM face, not the top. The camera looks down, so the
+  // near bottom edge projects BELOW the top edge directly above it — measured,
+  // (hi2 - lo2) * up.z * fit, about 44 px at the default view and 13 px/mm. A
+  // line offset from the top face by 18 px therefore still ran across the
+  // plate. Anchoring on the bottom face puts it outside the silhouette, and the
+  // hull-based push then only has to add the clearance.
+  return {
+    bl: lo[0], br: lo[1], tl: hi[2], tr: hi[3],
+    all: res.hull,
+    fit: res.fit, w: cssW, h: cssH,
+  };
+}
+
+/**
+ * Place a dimension line outside the projected silhouette.
+ *
+ * `dir` is the screen-space direction of the edge being measured; the line is
+ * pushed out along its normal until it clears every projected corner, then the
+ * two end points are slid onto that line. Returns the segment plus its outward
+ * normal, which the drag also uses.
+ */
+function dimLine(p1, p2, all, off) {
+  let dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy) || 1;
+  dx /= len; dy /= len;
+  let nx = -dy, ny = dx;
+  // Which normal points away from the silhouette? Test the midpoint against the
+  // extremes of ALL corners along n and flip if the bulk is on the positive side.
+  let nmin = Infinity, nmax = -Infinity;
+  for (const q of all) {
+    const t = q.x * nx + q.y * ny;
+    if (t < nmin) nmin = t;
+    if (t > nmax) nmax = t;
+  }
+  const midT = ((p1.x + p2.x) / 2) * nx + ((p1.y + p2.y) / 2) * ny;
+  if (midT - nmin < nmax - midT) { nx = -nx; ny = -ny; }
+  // Push past the far extreme, so the line never crosses the piece. The
+  // extremes are per-END, not global: measuring the edge's two corners against
+  // the silhouette's global far side puts the line a long way out at one end
+  // and against the part at the other whenever the axes are not screen-aligned.
+  // ONE offset for the whole line: the dimension line must stay PARALLEL to the
+  // edge it measures. Sizing each end against its own nearest corners let the
+  // two ends sit at different distances, and the segment then sagged back
+  // across the piece in the middle.
+  let far = -Infinity;
+  for (const q of all) { const t = q.x * nx + q.y * ny; if (t > far) far = t; }
+  const d1 = far - (p1.x * nx + p1.y * ny) + off;
+  const d2 = far - (p2.x * nx + p2.y * ny) + off;
+  const a = { x: p1.x + nx * d1, y: p1.y + ny * d1 };
+  const c = { x: p2.x + nx * d2, y: p2.y + ny * d2 };
+  return { a, c, n: { x: nx, y: ny }, d: { x: dx, y: dy }, len };
+}
+
+let lastGuide = null;
+
+function drawOverlay() {
+  const { dpr, cssW, cssH } = resizeOverlay();
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  octx.clearRect(0, 0, ov.width, ov.height);
+  lastGuide = guideScreen(cssW, cssH);
+  if (!lastGuide || emptyModel) return;
+  const { bl, br, tl } = lastGuide;
+  // Two ends of the width edge. Drawn as an L of dimension lines outside the
+  // silhouette so the reading never covers the piece.
+  const ink = "rgba(138,143,152,.95)";
+  const halo = "rgba(15,17,22,.55)";
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  octx.lineWidth = 1.25;
+  octx.strokeStyle = ink;
+  octx.fillStyle = ink;
+  octx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  octx.textBaseline = "middle";
+
+  const off = 18;   // clearance beyond the projected silhouette
+  // ---- width
+  const W = dimLine(bl, br, lastGuide.all, off);
+  lineDashed(octx, W.a, W.c, halo, 2.5);
+  lineDashed(octx, W.a, W.c, ink, 1);
+  tick(octx, bl, W.a, ink); tick(octx, br, W.c, ink);
+  chip(octx, (W.a.x + W.c.x) / 2, (W.a.y + W.c.y) / 2, model.info.plateW.toFixed(1) + " mm", dpr);
+
+  // ---- depth (the other footprint axis)
+  const D = dimLine(bl, tl, lastGuide.all, off);
+  lineDashed(octx, D.a, D.c, halo, 2.5);
+  lineDashed(octx, D.a, D.c, ink, 1);
+  tick(octx, bl, D.a, ink); tick(octx, tl, D.c, ink);
+  chip(octx, (D.a.x + D.c.x) / 2, (D.a.y + D.c.y) / 2, model.info.plateH.toFixed(1) + " mm", dpr);
+
+  // ---- resize grips at both ends of the width line
+  for (const p of [W.a, W.c]) grip(octx, p, ink, sizeDragging ? 1 : 0.85);
+
+  // Test hook: the grips and the overlay that draws them can only be verified
+  // together if a harness can ask where they ended up.
+  window.__kgGrip = () => {
+    const r = cv.getBoundingClientRect();
+    return [W.a, W.c].map((p) => ({ x: Math.round(r.left + p.x), y: Math.round(r.top + p.y) }));
+  };
+}
+
+function lineDashed(ctx, p, q, style, w) {
+  ctx.save();
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = style; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+  ctx.restore();
+}
+
+function tick(ctx, from, to, ink) {
+  // short connector from the silhouette to the dimension line
+  ctx.save();
+  ctx.strokeStyle = ink; ctx.lineWidth = 1;
+  const dx = to.x - from.x, dy = to.y - from.y, L = Math.hypot(dx, dy) || 1;
+  ctx.beginPath();
+  ctx.moveTo(from.x + (dx / L) * 3, from.y + (dy / L) * 3);
+  ctx.lineTo(to.x, to.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function chip(ctx, x, y, text, dpr) {
+  const w = ctx.measureText(text).width + 10;
+  const h = 16;
+  ctx.save();
+  ctx.fillStyle = "rgba(15,17,22,.82)";
+  roundRect(ctx, x - w / 2, y - h / 2, w, h, 4);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(138,143,152,.5)"; ctx.lineWidth = 1;
+  roundRect(ctx, x - w / 2, y - h / 2, w, h, 4);
+  ctx.stroke();
+  ctx.fillStyle = "#e8eaee";
+  ctx.textAlign = "center";
+  ctx.fillText(text, x, y + 0.5);
+  ctx.restore();
+}
+
+function grip(ctx, p, ink, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(15,17,22,.9)"; ctx.fill();
+  ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.stroke();
+  // three dots, so the grip reads as "grab and drag" rather than a dot
+  ctx.fillStyle = ink;
+  for (const d of [-2.4, 0, 2.4]) {
+    ctx.beginPath(); ctx.arc(p.x + d, p.y, 0.75, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/* ---- drag the width ------------------------------------------------------ */
+
+let sizeDragging = null;   // { vx, vy, len, startW, startX, startY }
+const GRIP_HIT_CSS = 14;
+
+/** Which grip is under this pointer, if any? */
+function gripAt(clientX, clientY) {
+  if (!lastGuide || emptyModel) return null;
+  const r = cv.getBoundingClientRect();
+  const x = clientX - r.left, y = clientY - r.top;
+  const line = widthLine();
+  for (const p of [line.a, line.c]) {
+    if (Math.hypot(p.x - x, p.y - y) <= GRIP_HIT_CSS) return { x: p.x, y: p.y };
+  }
+  return null;
+}
+
+/** The two ends of the drawn width dimension line, in overlay pixels. */
+function widthLine() {
+  const { bl, br, all } = lastGuide;
+  const W = dimLine(bl, br, all, 18);
+  return { a: W.a, c: W.c, d: W.d, len: W.len };
+}
+
+function beginSizeDrag(e) {
+  const { bl, br } = lastGuide;
+  sizeDragging = {
+    vx: br.x - bl.x, vy: br.y - bl.y,
+    len: Math.max(1, Math.hypot(br.x - bl.x, br.y - bl.y)),
+    startW: model.info.plateW,
+    startX: e.clientX, startY: e.clientY,
+  };
+  cv.setPointerCapture(e.pointerId);
+  cv.classList.add("pinch");
+  reveal();
+}
+
+function moveSizeDrag(e) {
+  const d = sizeDragging;
+  if (!d) return;
+  const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
+  // Travel ALONG the projected width axis, so the plate grows in the direction
+  // the dimension line points no matter how the model is turned.
+  const along = (dx * d.vx + dy * d.vy) / d.len;
+  const perPx = d.startW / d.len;
+  const next = Math.max(6, Math.min(300, Math.round((d.startW + along * perPx) * 10) / 10));
+  d.value = next;
+  cfg.targetWidth = next;
+  interacting = true;
+  scheduleBuild(true);
+  dragPending = true;
+}
+
+function endSizeDrag(e) {
+  if (!sizeDragging) return;
+  sizeDragging = null;
+  cv.classList.remove("pinch");
+  try { cv.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
+  interacting = false;
+  scheduleBuild(false, 0);   // full-quality rebuild + hygiene passes
+}
+
+let dragPending = false;
 
 /* --------------------------------------------------------------- download */
 

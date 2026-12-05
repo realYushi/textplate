@@ -121,6 +121,13 @@ slightly higher ambient so the underside of the plate does not go flat.
   exports as 2 filaments, not 3). The capability is not removed — any hex is
   still valid in the model and the 3MF writer; a saved config is snapped to the
   nearest filament on load, so it can never point at a spool that is not there.
+- **Size on the canvas** — the preview draws a dimension guide: the width along
+  the footprint's long edge and the depth along the short one, each a dashed
+  line outside the silhouette with its measurement in a chip. Both ends of the
+  width line are grips (drag them to resize), and the same number can be typed
+  in the size bar. The guide uses the renderer's own projection — a second,
+  plausible-looking projection would agree at the default angle and drift at
+  others, which reads as "the handle is not where I grabbed it".
 - **Exact width** — the size bar takes a target width in millimetres and hits
   it in both directions (`48` shrinks or grows the piece to exactly 48.0 mm),
   with − / + buttons and `⌥←` / `⌥→` for whole-millimetre tuning. That is a

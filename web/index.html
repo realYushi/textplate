@@ -337,6 +337,11 @@
 
   .viewwrap { flex: 1; min-height: 0; position: relative; }
   canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  /* The overlay sits exactly on top of the view canvas and is transparent to
+     pointer events: hit testing happens on #cv, which owns the gesture state, so
+     there is one place that decides between orbit, pan and resize. */
+  canvas#ov { position: absolute; inset: 0; pointer-events: none; }
+  canvas#cv.pinch { cursor: ew-resize; }
   canvas.drag { cursor: grabbing; }
   canvas.pan { cursor: move; }
   canvas.busy { cursor: progress; }
@@ -682,6 +687,11 @@
     </div>
     <div class="viewwrap">
       <canvas id="cv"></canvas>
+      <!-- Dimension overlay. A separate canvas so the size readout stays sharp
+           while the model underneath is drawn at a reduced resolution during a
+           drag, and so the guide can be redrawn on pointer move without
+           re-rasterising the geometry. -->
+      <canvas id="ov"></canvas>
       <div class="warnbox" id="warnbox"></div>
       <div class="legend" id="legend"></div>
       <div class="hint" id="hint">drag to rotate · right-drag to pan · scroll to zoom · double-click to reset</div>

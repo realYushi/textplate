@@ -1899,6 +1899,79 @@ export function prepareScene(parts) {
 const scratch = { W: 0, H: 0, rgb: null, zbuf: null, P: null, img: null };
 
 /**
+ * Project points to canvas device pixels with EXACTLY the camera the renderer
+ * uses, so an overlay drawn on top can be dragged against the model.
+ *
+ * This is exported rather than re-derived in the app because the mapping is the
+ * one thing that must not drift: `renderPreview` fits on the widest silhouette
+ * over all azimuths at the current elevation (see `extent`), centres on the
+ * model's own centre, and flips screen Y. An overlay that recomputes that with
+ * a plausible-looking formula is off by a few pixels at some angles and by a
+ * lot at others, and the bug looks like "the handle is not where I grabbed it".
+ *
+ * Returns { pts: [{x,y}], fit, extent: {x,y}, ok }.
+ */
+export function screenGuide(scene, points, opts = {}) {
+  const {
+    width = 800, height = 600, azimuth = -90, elevation = 25,
+    zoom = 1, panX = 0, panY = 0,
+  } = opts;
+  const sc = scene && scene.tris ? scene : prepareScene(scene || []);
+  if (!sc.tris.length || !sc.bounds) return { pts: [], fit: 0, extent: null, ok: false };
+  const b = sc.bounds;
+  const c0 = (b.lo0 + b.hi0) / 2, c1 = (b.lo1 + b.hi1) / 2, c2 = (b.lo2 + b.hi2) / 2;
+
+  const az = (azimuth * Math.PI) / 180;
+  const el = (Math.min(89.9, Math.max(-89.9, elevation)) * Math.PI) / 180;
+  const ca = Math.cos(az), sa = Math.sin(az);
+  const ce = Math.cos(el), se = Math.sin(el);
+  const right = [ca, sa, 0];
+  const up = [-se * sa, se * ca, ce];
+
+  // The fit needs the same silhouette extent the renderer frames on. Deriving it
+  // from the passed points would frame the HANDLE, not the model, so the whole
+  // vertex set is projected for the bounds — the same work the renderer does.
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < sc.verts.length; i++) {
+    const v = sc.verts[i];
+    const x = v[0] - c0, y = v[1] - c1, z = v[2] - c2;
+    const px = right[0] * x + right[1] * y + right[2] * z;
+    const py = up[0] * x + up[1] * y + up[2] * z;
+    if (px < x0) x0 = px; if (px > x1) x1 = px;
+    if (py < y0) y0 = py; if (py > y1) y1 = py;
+  }
+  const spanX = Math.max(x1 - x0, 1e-6), spanY = Math.max(y1 - y0, 1e-6);
+  let ext = null;
+  if (sc.extent) {
+    const g = sc.extent;
+    const t = Math.min(g.n - 1, Math.max(0, (elevation - g.lo) / g.step));
+    const i0 = Math.floor(t), i1 = Math.min(g.n - 1, i0 + 1), f = t - i0;
+    ext = {
+      x: (g.x[i0] + (g.x[i1] - g.x[i0]) * f) * 1.02,
+      y: (g.y[i0] + (g.y[i1] - g.y[i0]) * f) * 1.02,
+    };
+  }
+  const fit = (sc.extent ? 0.9 * Math.min(width / ext.x, height / ext.y)
+                         : 0.9 * Math.min(width / spanX, height / spanY)) * zoom;
+  const mx = -(panX * width) / fit;
+  const my = -(panY * height) / fit;
+  const ox = width / 2, oy = height / 2;
+
+  const project = (p) => {
+    const x = p[0] - c0, y = p[1] - c1, z = p[2] - c2;
+    const px = right[0] * x + right[1] * y + right[2] * z;
+    const py = up[0] * x + up[1] * y + up[2] * z;
+    return { x: (px - mx) * fit + ox, y: (my - py) * fit + oy };
+  };
+  const pts = points.map(project);
+  // Every vertex, projected. Callers that need to place something OUTSIDE the
+  // piece must clear the real silhouette, and the silhouette is the text's
+  // bumps and the lug — not the four footprint corners, which sit inside it.
+  const hull = sc.verts.map(project);
+  return { pts, hull, fit, extent: ext, ok: true };
+}
+
+/**
  * Draw the scene with a z-buffered rasteriser.
  * `scene` is the output of prepareScene (or a plain [{name, color, mesh}] list,
  * which is flattened here — fine for one-off renders).
