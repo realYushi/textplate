@@ -797,6 +797,11 @@ export const DEFAULTS = {
   textColor: "#FFFFFF",
   inlay: false,
   maxWidth: 0,
+  // Target footprint width in mm, 0 = natural size. Unlike `maxWidth` (a hard
+  // upper bound that can only shrink) this is BIDIRECTIONAL: it is what a
+  // print-oriented "make it 48 mm wide" control needs, and it is enforced by
+  // measurement in buildModel().
+  targetWidth: 0,
   scale: 1.0,
   icon: "heart",
   iconSize: 11,
@@ -1108,6 +1113,46 @@ function buildOnce(cfg, font, opts = {}) {
  */
 export function buildModel(cfg, font, opts = {}) {
   let out = buildOnce(cfg, font, opts);
+  // Exact target width, in both directions.
+  //
+  // The plate is the text grown by `outline`, closing-smoothed and unioned with
+  // the lug, so plateW is AFFINE in the text scale but not proportional to it:
+  // w(s) = k*s + c. One ratio step therefore overshoots, and a couple of
+  // Newton-ish passes converge without needing to know k and c. Overshoot is
+  // corrected by ratio rather than by halving, because the fixed part (outline,
+  // lug) is what makes the first step land short.
+  const target = out.cfg.targetWidth || 0;
+  if (target > 0 && Math.abs(out.info.plateW - target) > 0.01) {
+    // SOLVE, do not iterate.
+    //
+    // w(b) is affine in the bias: w = k·b + c, where c is everything that does
+    // not scale with the type (the outline margin and the lug). Plain ratio
+    // steps converge only geometrically — measured, a 30 mm target took 8
+    // passes and was still 0.03 mm out, because each step fixes the
+    // proportional part and leaves the constant part short. Two probes give k
+    // and c exactly, so one more build lands on the target.
+    const b0 = opts._fitBias || 1;
+    const probe = (b) => buildOnce(cfg, font, { ...opts, _fitBias: b }).info.plateW;
+    const w0 = out.info.plateW;
+    const b1 = b0 * 1.5;
+    const w1 = probe(b1);
+    const k = (w1 - w0) / (b1 - b0);
+    if (k > 1e-9) {
+      const c = w0 - k * b0;
+      const bStar = (target - c) / k;
+      out = buildOnce(cfg, font, { ...opts, _fitBias: Math.max(0.01, bStar) });
+    }
+    // One corrective pass: `k` is measured at one point of a function that is
+    // affine only to first order (the closing pass and the lug reserve move a
+    // little with scale), so this catches the residual without a loop.
+    if (Math.abs(out.info.plateW - target) > 0.01) {
+      const b = (opts._fitBias || 1) * (target / out.info.plateW);
+      out = buildOnce(cfg, font, { ...opts, _fitBias: b });
+    }
+    if (Math.abs(out.info.plateW - target) > 0.05) {
+      out.warnings.push(`could not reach ${target} mm width (got ${out.info.plateW.toFixed(1)} mm)`);
+    }
+  }
   const max = (out.cfg.maxWidth || 0);
   if (max > 0) {
     for (let i = 0; i < 2; i++) {

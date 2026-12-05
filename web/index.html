@@ -277,6 +277,43 @@
   .stat .placeholder { color: var(--dim); font-style: italic; }
   .spacer { flex: 1; min-width: 8px; }
 
+  /* ------------------------------------------------------------ size bar
+   * Width is the number a print decision hangs on, and it is also the handle
+   * for scaling: type it, or nudge it with − / +. Height and thickness follow,
+   * read-only, because they are consequences of the design rather than knobs. */
+  .sizebar {
+    display: flex; align-items: center; gap: 4px; flex: none;
+    padding: 3px 6px 3px 3px; border-radius: 8px;
+    background: var(--panel2); border: 1px solid var(--line);
+  }
+  .sizebar .nudge {
+    width: 24px; height: 26px; flex: none; padding: 0; cursor: pointer;
+    display: grid; place-items: center; font-size: 15px; line-height: 1;
+    background: var(--panel3); border: 1px solid var(--line); border-radius: 6px;
+    color: var(--dim); transition: color .12s, border-color .12s;
+  }
+  .sizebar .nudge:hover { color: var(--fg); border-color: var(--line2); }
+  .sizebar .nudge:active { transform: translateY(0.5px); }
+  .sizefield { display: flex; align-items: baseline; gap: 3px; }
+  .sizefield input {
+    width: 62px; padding: 3px 4px; text-align: right; font-size: 14px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    background: transparent; border: 0; border-bottom: 1px solid transparent; color: var(--fg);
+    border-radius: 0;
+  }
+  .sizefield input:hover { border-bottom-color: var(--line2); }
+  /* Dashed = "this is the measured width". Solid (or focused) = a target is
+     pinned and being enforced. */
+  .sizefield input.derived { border-bottom: 1px dashed var(--line2); }
+  .sizefield input:focus { outline: none; border-bottom-color: var(--accent); }
+  /* Chrome's number spinners sit on top of the digits at this width. */
+  .sizefield input::-webkit-outer-spin-button,
+  .sizefield input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .sizefield input { -moz-appearance: textfield; appearance: textfield; }
+  .sizefield .unit { font-size: 11px; color: var(--dim2); }
+  .dimsep { color: var(--dim2); font-size: 11px; }
+  .dimread { font-size: 11.5px; color: var(--dim2); font-variant-numeric: tabular-nums; }
+
   button.btn {
     background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
     border-radius: 8px; padding: 7px 11px; cursor: pointer; font: inherit; font-weight: 600;
@@ -344,6 +381,13 @@
   @media (max-width: 720px) {
     .legend { display: none; }
     .vbtns { display: none; }
+    /* The size bar is 271 px of a 420 px bar, which pushed the primary action
+       off the edge. Wrap instead, and let the size bar take the whole first
+       row — it is the control people reach for on a phone. */
+    .bar { flex-wrap: wrap; row-gap: 7px; min-height: 0; }
+    .sizebar { order: -1; flex: 1 0 100%; }
+    .stat { flex: 1 1 100%; }
+    .spacer { display: none; }
   }
   /* Respect the OS setting. The transforms here are 2-4 px presses and 12 ms
      colour fades — pleasant for most people, and exactly the kind of movement
@@ -607,6 +651,22 @@
 
   <main class="stage">
     <div class="bar">
+      <!-- The size is the one number you act on when printing, so it is set
+           apart from the diagnostics instead of being the boldest item in a
+           run-on status line. This is also the shrink/enlarge control. -->
+      <div class="sizebar" id="sizebar">
+        <button type="button" class="nudge" id="sizeDown" title="Shrink 1 mm (⌥←)">−</button>
+        <label class="sizefield">
+          <input type="number" id="targetWidth" min="5" max="300" step="0.5"
+                 inputmode="decimal" aria-label="Keychain width in millimetres">
+          <span class="unit">mm</span>
+        </label>
+        <button type="button" class="nudge" id="sizeUp" title="Enlarge 1 mm (⌥→)">+</button>
+        <span class="dimsep">×</span>
+        <span class="dimread" id="dimH"></span>
+        <span class="dimsep">×</span>
+        <span class="dimread" id="dimZ"></span>
+      </div>
       <div class="stat" id="stat">loading…</div>
       <div class="spacer"></div>
       <div class="vbtns">

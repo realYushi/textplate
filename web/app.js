@@ -459,6 +459,54 @@ function setIcon(v) {
   scheduleBuild(false, 0);
 }
 
+/* -------------------------------------------------------------- size bar */
+
+/**
+ * Keep the width field and the read-only height/thickness honest.
+ *
+ * The field shows the MEASURED plate width rather than the requested target.
+ * Those differ whenever text is what sets the size (no target yet) or when a
+ * limit clamped the result, and a control that reports the request instead of
+ * the result is exactly how you print something 3 mm larger than you checked.
+ */
+let lastTargetInput = "";
+function syncSizeBar() {
+  const field = $("targetWidth");
+  const w = model.info.plateW;
+  $("dimH").textContent = model.info.plateH.toFixed(1) + " mm";
+  $("dimZ").textContent = model.info.maxZ.toFixed(1) + " mm";
+  // Do not fight the user mid-typing: only rewrite when the value is not what
+  // they are currently editing.
+  const shown = w.toFixed(1);
+  if (document.activeElement !== field && field.value !== shown) {
+    field.value = shown;
+    lastTargetInput = shown;
+  }
+  // A dashed underline means "this is the measured size, set a number to pin
+  // it"; solid means a target is being enforced.
+  field.classList.toggle("derived", !cfg.targetWidth);
+  // The buttons work on whole millimetres from the measured width.
+  $("sizeDown").disabled = w <= 6;
+  $("sizeUp").disabled = w >= 300;
+}
+
+/**
+ * Set an exact width in mm.
+ *
+ * 0 means "natural size" — the target is cleared, so the type size slider goes
+ * back to being the thing that decides the footprint.
+ */
+function clearTargetOnManualSize() {
+  if (cfg.targetWidth) { cfg.targetWidth = 0; }
+}
+
+function setTargetWidth(mm) {
+  const v = Math.max(0, Math.min(300, Number(mm) || 0));
+  cfg.targetWidth = v > 0 ? Math.round(v * 10) / 10 : 0;
+  interacting = false;
+  scheduleBuild(false, 0);
+}
+
 /* ----------------------------------------------------------- view helpers */
 
 function syncIconDependent() {
@@ -726,7 +774,49 @@ const initUI = () => {
       if (hit) { fontFocus = names.indexOf(hit); syncFontFocus(); }
     }
   });
+  // size bar: type a width, or nudge it
+  $("targetWidth").addEventListener("input", (e) => {
+    const raw = e.target.value.trim();
+    lastTargetInput = raw;
+    if (raw === "") { cfg.targetWidth = 0; scheduleBuild(true); return; }
+    const v = Number(raw);
+    if (!Number.isFinite(v) || v <= 0) return;
+    cfg.targetWidth = Math.min(300, Math.max(5, v));
+    interacting = true;
+    scheduleBuild(true);
+  });
+  $("targetWidth").addEventListener("change", () => {
+    interacting = false;
+    scheduleBuild(false, 0);
+  });
+  // Enter commits and gives the field back, so ⌥→ / Tab keep working
+  $("targetWidth").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.target.blur(); }
+  });
+  const nudge = (d) => {
+    const base = cfg.targetWidth > 0 ? model.info.plateW : model.info.plateW;
+    setTargetWidth(Math.round(base) + d);
+  };
+  $("sizeDown").addEventListener("click", () => nudge(-1));
+  $("sizeUp").addEventListener("click", () => nudge(1));
+  addEventListener("keydown", (e) => {
+    // ⌥← / ⌥→ anywhere outside a text field: the fastest way to tune a print size
+    if (!e.altKey || e.metaKey || e.ctrlKey) return;
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const t = e.target;
+    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+    e.preventDefault();
+    nudge(e.key === "ArrowLeft" ? -1 : 1);
+  });
+
   bindRange("sizeLine1", "sizeLine1", (v) => v.toFixed(2) + " mm");
+  // The type-size slider and the width target are two handles on the same
+  // number. Moving the slider is the more specific gesture, so it WINS: the
+  // width target is cleared, and the field then reports the measured result.
+  // Leaving both set means the slider silently does nothing, which is worse
+  // than one of them letting go.
+  $("sizeLine1").addEventListener("input", clearTargetOnManualSize);
+  $("sizeLine2").addEventListener("input", clearTargetOnManualSize);
   bindRange("sizeLine2", "sizeLine2", (v) => v.toFixed(2) + " mm");
   bindCheck("sizeAuto", "sizeAuto");
   bindRange("lineGap", "lineGap", (v) => v.toFixed(1) + " mm");
@@ -940,9 +1030,9 @@ async function doBuild() {
     lastBuildMs = ms;
     const warn = model.warnings;   // an ARRAY; `.length` is used by the legend dot
     const nWarn = warn.length;
+    syncSizeBar();
     $("stat").innerHTML =
-      `<b>${model.info.plateW.toFixed(1)} × ${model.info.plateH.toFixed(1)} × ${model.info.maxZ.toFixed(1)} mm</b>`
-      + `<i>·</i>${model.info.parts.length} part${model.info.parts.length > 1 ? "s" : ""}`
+      `${model.info.parts.length} part${model.info.parts.length > 1 ? "s" : ""}`
       + `<i>·</i><span class="tris">${(tris / 1000).toFixed(1)}k tris</span>`
       + `<i>·</i>${ms} ms${fast ? " (fast)" : ""}`;
     if (emptyModel) {

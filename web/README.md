@@ -121,6 +121,16 @@ slightly higher ambient so the underside of the plate does not go flat.
   exports as 2 filaments, not 3). The capability is not removed — any hex is
   still valid in the model and the 3MF writer; a saved config is snapped to the
   nearest filament on load, so it can never point at a spool that is not there.
+- **Exact width** — the size bar takes a target width in millimetres and hits
+  it in both directions (`48` shrinks or grows the piece to exactly 48.0 mm),
+  with − / + buttons and `⌥←` / `⌥→` for whole-millimetre tuning. That is a
+  solve, not a scale factor: the plate is the text grown by the outline margin
+  and unioned with the lug, so width is affine in the type size rather than
+  proportional to it, and a plain ratio step converges only geometrically. Two
+  probe builds measure the slope and offset, one more lands on the target.
+  Height and thickness are shown next to it, read-only — they are consequences
+  of the design, not knobs. Moving the type-size slider releases the target,
+  because two handles on one number means one of them silently does nothing.
 - **Build modes**
   - *Raised* — colour plate with the text standing proud (2 filaments).
   - *Engraved* — text cut into the plate; optional flush inlay in a second colour.
