@@ -304,9 +304,10 @@ with everything inlined, so there is no asset path that can 404.
 Two things worth knowing if you host it:
 
 - **It is 2.5 MB as one file, 1.6 MB gzipped.** A host that compresses by default
-  (Pages, Netlify, GitHub Pages all do) sends the 1.6 MB. Measured load on a
-  local gzip server: 255 ms to `DOMContentLoaded`, 352 ms to `load`. On a slow
-  phone connection expect a few seconds before the first keychain.
+  (Pages, Netlify, GitHub Pages all do) sends the 1.6 MB. The 255 ms to
+  `DOMContentLoaded` and 352 ms to `load` is parse-and-evaluate time for the
+  2.5 MB payload served from loopback, so it is a floor, not a network
+  estimate — on a slow phone connection, add the download.
 - **The Python CLI is not hosted.** `keygen make` is a local tool; only the
   browser front-end is a static site. `dist/` contains no Python.
 
