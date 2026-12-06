@@ -17,7 +17,7 @@ import zipfile
 from typing import Any
 
 from . import __version__
-from .model import Config
+from .model import Config, icon_slots
 from .pipeline import render
 
 # Failures the model raises for a config a human can fix (empty text, an
@@ -135,6 +135,22 @@ def main(argv: list[str] | None = None) -> int:
 
     icons = sub.add_parser("icons", help="list built-in icon shapes")
 
+    cf = sub.add_parser(
+        "config",
+        help="convert a config between the CLI and the browser app",
+        description="Read a config in either format and print it in the other. "
+        "`make --config` and `batch --config` already read both formats, so "
+        "this is for moving a design into the browser app, or for reading "
+        "what the app saved.",
+    )
+    cf.add_argument("path", help="config JSON, written by either side")
+    cf.add_argument(
+        "--to-web",
+        action="store_true",
+        help="write the camelCase config the browser app reads",
+    )
+    cf.add_argument("-o", "--out", help="write here instead of stdout")
+
     stl = sub.add_parser("inspect", help="report stats for an STL/3MF file")
     stl.add_argument("path")
 
@@ -216,10 +232,43 @@ def main(argv: list[str] | None = None) -> int:
         print("built-in icons:", ", ".join(sorted(ICONS)))
         return 0
 
+    if args.cmd == "config":
+        return _config(args.path, to_web=args.to_web, out=args.out)
+
     if args.cmd == "inspect":
         return _inspect(args.path)
 
     return 1
+
+
+def _config(path: str, to_web: bool = False, out: str | None = None) -> int:
+    """Convert a config file between the CLI and browser spellings.
+
+    Reads whichever format the file is in (`Config.load` sniffs it), so this is
+    safe to point at a file you did not write, and prints the other one.
+    """
+    from .config import to_web as cfg_to_web
+
+    try:
+        cfg = Config.load(path)
+    except USER_ERRORS + (json.JSONDecodeError,) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if to_web:
+        payload = cfg_to_web(cfg)
+    else:
+        payload = {
+            **{k: v for k, v in dataclasses.asdict(cfg).items() if k != "icons"},
+            "icons": icon_slots(cfg),
+        }
+    text = json.dumps(payload, indent=2, ensure_ascii=False)
+    if out:
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        print(f"wrote {out}", file=sys.stderr)
+        return 0
+    print(text)
+    return 0
 
 
 def _inspect(path: str) -> int:

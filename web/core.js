@@ -880,6 +880,85 @@ export function cleanIcons(icons) {
   return out;
 }
 
+/* ------------------------------------------------- config interchange
+ *
+ * The CLI (Python, snake_case) and this app (camelCase) implement the same
+ * generator twice, and a config written by one was read by the other as "no
+ * fields known", silently producing a different keychain. These two functions
+ * are this side of the bridge; `keygen/config.py` is the other, and
+ * `tests/test_config_map.py` fails when the two tables disagree.
+ *
+ * One field is not a case change. `ringSlot` is millimetres here and a
+ * MULTIPLE of `ringHole` in the CLI, so the number is converted rather than
+ * copied: copying turns a 6 mm slot into 28 mm one way and into a sliver the
+ * other.
+ */
+const camel = (s) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+const snake = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+/** Keys only the CLI has. Dropped, with a reason. */
+export const PY_ONLY = ["name", "outDir", "preview"];
+/** Keys only this app has. Dropped, with a reason. */
+export const WEB_ONLY = [
+  "scaleHole", "scaleMode", "targetAxis", "targetH", "targetWidth", "targetZ",
+];
+
+/** A CLI config object as this app's cfg, plus a note per dropped key. */
+export function fromPython(data, notes = []) {
+  if (!data || typeof data !== "object") throw new Error("config must be a JSON object");
+  const out = { ...DEFAULTS };
+  const src = {};
+  for (const [k, v] of Object.entries(data)) {
+    const name = camel(k);
+    if (!(name in DEFAULTS)) {
+      if (!PY_ONLY.includes(name)) notes.push(`ignored unknown key ${k}`);
+      continue;
+    }
+    src[name] = v;
+  }
+  const hole = Number(src.ringHole ?? out.ringHole) || 0;
+  for (const [name, v] of Object.entries(src)) {
+    if (name === "ringSlot") continue;  // unit differs, handled below
+    if (name === "icons") { out.icons = cleanIcons(v); continue; }
+    const want = typeof out[name];
+    if (want === "number") { out[name] = Number(v) || 0; continue; }
+    if (want === "boolean") { out[name] = !!v; continue; }
+    out[name] = v;
+  }
+  if ("ringSlot" in src) {
+    // mm here, left unrounded: it is a length, and rounding it to six decimals
+    // shows up as a slot two nanometres off after a round trip.
+    if (hole > 0) out.ringSlot = Number(src.ringSlot) * hole;
+    else notes.push("ring_slot ignored: ring_hole is 0");
+  }
+  // Old CLI files carry one `icon` + `icon_side`; fold them like a saved config.
+  const folded = foldLegacyIcon(src);
+  if (folded && folded.icons) out.icons = cleanIcons(folded.icons);
+  return out;
+}
+
+export function looksLikePython(data) {
+  if (!data || typeof data !== "object") return false;
+  for (const key of Object.keys(data)) {
+    if (key.includes("_")) return true;
+    if (key !== key.toLowerCase()) return false;
+  }
+  return false;
+}
+
+/** This app's cfg as the object the CLI reads, with no extra fields. */
+export function toPython(cfg) {
+  const out = {};
+  for (const [k, v] of Object.entries({ ...DEFAULTS, ...cfg })) {
+    if (WEB_ONLY.includes(k)) continue;
+    out[snake(k)] = k === "icons" ? cleanIcons(v) : v;
+  }
+  // mm -> multiple of the hole.
+  const hole = Number(cfg.ringHole ?? DEFAULTS.ringHole) || 0;
+  // mm -> multiple of the hole, unrounded: the ratio is not a distance.
+  out.ring_slot = hole > 0 ? Number(cfg.ringSlot ?? DEFAULTS.ringSlot) / hole : 1;
+  return out;
+}
+
 /* ---------------------------------------------------------------- 4. build */
 
 /** Shown in the preview (never exported) while the text field is empty. */

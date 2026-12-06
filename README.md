@@ -84,10 +84,23 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | `--magnet-diameter`, `--magnet-depth`, `--magnet-count`, `--magnet-spacing` | `6.0`, `2.0`, `1`, `14.0` | pocket geometry |
 | `--base-color`, `--text-color`, `--icon-color` | `#D6202A`, `#FFFFFF`, `#FFFFFF` | hex colours — red, white, blue `#1B4EA0`, black `#1A1A1A` are the filaments on hand |
 | `-o/--out`, `-n/--name` | `./out`, `keychain` | output location |
-| `--config` | — | start from a saved JSON config |
+| `--config` | — | start from a saved JSON config, in either format |
 
 Every design also writes `<name>.json`, so `--config out/keychain.json` reproduces
 it (edit the JSON, then re-run).
+
+That JSON is interchangeable with the browser app. `keygen config` converts one
+the other way:
+
+```bash
+keygen config out/keychain.json --to-web -o design.json   # for the app's Load config
+keygen config design.json -o out/keychain.json            # back to the CLI
+```
+
+`--config` reads both spellings on its own, so pointing it at a file the app
+saved just works. The one field that is not a rename is `ring_slot`: the CLI
+stores it as a multiple of `ring_hole`, the app as millimetres, and the
+conversion happens on both sides.
 
 `make --json` prints the full result (info, warnings, files) as JSON for scripts,
 and nothing else — stdout carries only the JSON, so `| jq` works. Errors a config
@@ -150,6 +163,8 @@ text ──FreeType──► contours ──even-odd fill──► shapely polyg
   writers.
 * `keygen/model.py` — `Config`, `build()`: plate, relief, ear, magnets,
   fit-to-width, warnings.
+* `keygen/config.py` — the config bridge with the browser app: spelling, the
+  `ring_slot` unit, the six web-only keys.
 * `keygen/render3d.py` — z-buffered software rasteriser (no GL).
 
 Parts overlap by `OV = 0.15 mm` so slicers union them into one solid instead of

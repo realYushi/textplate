@@ -92,16 +92,34 @@ class Config:
             self.out_dir = os.path.join(os.getcwd(), "out")
 
     @classmethod
-    def load(cls, path: str) -> "Config":
+    def load(cls, path: str, notes: list[str] | None = None) -> "Config":
+        """Read a config, whichever side wrote it.
+
+        A file the web app wrote is camelCase, so reading it with the snake_case
+        field list silently dropped every key and returned the defaults. That is
+        the worst failure mode there is, because it produces a plausible
+        keychain that is not the one on screen. Detect by spelling and convert;
+        `notes` collects what the conversion had to drop.
+
+        The import is local: `keygen.config` imports this module, so a
+        module-level import would be circular.
+        """
+        from .config import load_data
+
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        data = _fold_legacy_icon(data)
-        known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in data.items() if k in known})
+        return load_data(data, notes)
 
-    def save(self, path: str) -> None:
+    def save(self, path: str, web: bool = False) -> None:
+        """Write the config. `web=True` writes the camelCase the app reads."""
+        if web:
+            from .config import to_web
+
+            payload = to_web(self)
+        else:
+            payload = asdict(self)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(asdict(self), f, indent=2, ensure_ascii=False)
+            json.dump(payload, f, indent=2, ensure_ascii=False)
 
     def update(self, **kw: Any) -> "Config":
         data = asdict(self)
