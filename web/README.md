@@ -15,9 +15,9 @@ start dist\keygen.html           # Windows
 `dist/keygen.html` (~2.5 MB) is the whole app. Double-clicking works; there is
 nothing to start and nothing to install. It also runs from a USB stick.
 
-This is the recommended way to use keygen — it is the fastest of the three
-front-ends (the Python GUI and CLI in `../keygen` do the same job with a more
-forgiving kernel, and are useful for batch runs).
+This is the recommended way to use keygen — it is the fastest of the two
+front-ends (the Python CLI in `../keygen` does the same job with a more
+forgiving kernel, and is useful for batch runs).
 
 The two icon sets are different artwork, and that is fine: the Python CLI draws
 its icons procedurally with shapely, the web app shapes them from the bundled

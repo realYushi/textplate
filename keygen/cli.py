@@ -3,7 +3,6 @@
     python -m keygen make --text "Happy Birthday" --font Impact -o out
     python -m keygen fonts --search arial
     python -m keygen icons
-    python -m keygen gui
 """
 
 from __future__ import annotations
@@ -107,8 +106,6 @@ def main(argv: list[str] | None = None) -> int:
 
     icons = sub.add_parser("icons", help="list built-in icon shapes")
 
-    gui = sub.add_parser("gui", help="open the interactive preview window")
-
     stl = sub.add_parser("inspect", help="report stats for an STL/3MF file")
     stl.add_argument("path")
 
@@ -182,12 +179,6 @@ def main(argv: list[str] | None = None) -> int:
         from .icons import ICONS
 
         print("built-in icons:", ", ".join(sorted(ICONS)))
-        return 0
-
-    if args.cmd == "gui":
-        from .gui import run
-
-        run()
         return 0
 
     if args.cmd == "inspect":

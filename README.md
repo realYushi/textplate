@@ -6,16 +6,15 @@ keychain maker. No browser, no OpenSCAD, no network: text in, printable
 
 ```
 pip install numpy shapely freetype-py
-python -m keygen gui                                     # interactive
 python -m keygen make --text 'Happy\nBirthday' -o out    # one design
 python -m keygen batch names.txt -o out --icon heart     # one per line
 ```
 
-**Browser version (recommended for interactive use):** `web/dist/keygen.html` is
-a single self-contained file — double-click it, no install, no server, no
-network. It is the same pipeline re-implemented in JavaScript (Clipper for the
-2D booleans, earcut for caps, a hand-rolled software rasteriser for the
-preview), live-previews in 3D and exports multi-colour 3MF directly. See
+**Browser version (recommended):** `web/dist/keygen.html` is a single
+self-contained file — double-click it, no install, no server, no network. It is
+the same pipeline re-implemented in JavaScript (Clipper for the 2D booleans,
+earcut for caps, a hand-rolled software rasteriser for the preview),
+live-previews in 3D and exports multi-colour 3MF directly. See
 [`web/README.md`](web/README.md). Use the Python CLI for batch runs.
 
 Everything is generated procedurally: glyphs are flattened from the font with
@@ -33,8 +32,7 @@ python3 -m venv .venv && .venv/bin/pip install numpy shapely freetype-py
 .venv/bin/python -m keygen make --text Hello -o out
 ```
 
-Python 3.10+. `tkinter` ships with the standard macOS/Linux Python builds and is
-only needed for the GUI.
+Python 3.10+, no GUI toolkit needed.
 
 ---
 
@@ -43,7 +41,6 @@ only needed for the GUI.
 ```
 keygen make    build one keychain
 keygen batch   one keychain per line of a text file
-keygen gui     live 2D preview + controls + 3D preview
 keygen fonts   list the font files keygen can use (--search)
 keygen icons   list the built-in icon shapes
 keygen inspect report size / volume / watertightness of an STL
@@ -176,5 +173,5 @@ MakerWorld's DynaPuff is a Google Font: download the TTF and pass
 
 ## Config fields
 
-See `keygen/model.py` — `Config` is the single source of truth; the CLI flags,
-the GUI widgets and the JSON file all map 1:1 onto its fields.
+See `keygen/model.py` — `Config` is the single source of truth; the CLI flags
+and the JSON file both map 1:1 onto its fields.

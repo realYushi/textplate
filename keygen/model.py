@@ -61,8 +61,8 @@ class Config:
 
     # ---- icon slots -----------------------------------------------------
     # One glyph per side, each independently empty. `icons` is the real field;
-    # `icon`/`icon_side` remain because every saved config, every CLI flag and
-    # the GUI predate the four slots. `icon_slots()` below folds them in.
+    # `icon`/`icon_side` remain because every saved config and every CLI flag
+    # predate the four slots. `icon_slots()` below folds them in.
     icons: dict[str, str] = field(default_factory=dict)
     icon: str = "none"
     icon_size: float = 16.0
