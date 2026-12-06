@@ -15,41 +15,14 @@
 import {
   DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, iconIsWord, hasEmoji,
-  iconSlots, cleanIcons, foldLegacyIcon, hasIcons, ICON_SIDES,
-  PLACEHOLDER_TEXT, autoFit,
-  fromPython, toPython, looksLikePython,
+  iconSlots, cleanIcons, hasIcons, ICON_SIDES,
+  PLACEHOLDER_TEXT, autoFit, toPython,
 } from "./core.js";
+import { parseCfg, persistCfg, restoreCfg } from "./config.js";
+import { EMOJI_FONT, fontUrls } from "./fonts.js";
 import { ICON_GROUPS } from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
-const FONT_DIR = "fonts/";
-const EMOJI_FONT = "NotoEmoji";
-const fontFiles = {
-  // chunky / bold
-  TitanOne: "f_TitanOne.ttf",
-  LuckiestGuy: "f_LuckiestGuy.ttf",
-  AlfaSlabOne: "f_AlfaSlabOne.ttf",
-  ArchivoBlack: "f_ArchivoBlack.ttf",
-  BowlbyOne: "f_BowlbyOne.ttf",
-  LilitaOne: "f_LilitaOne.ttf",
-  // playful
-  DynaPuff: "f_DynaPuff.ttf",
-  Fredoka: "f_Fredoka.ttf",
-  BubblegumSans: "f_BubblegumSans.ttf",
-  Chewy: "f_Chewy.ttf",
-  Bangers: "f_Bangers.ttf",
-  BakbakOne: "f_BakbakOne.ttf",
-  // character
-  Bungee: "f_Bungee.ttf",
-  Ranchers: "f_Ranchers.ttf",
-  Righteous: "f_Righteous.ttf",
-  Chango: "f_Chango.ttf",
-  SigmarOne: "f_SigmarOne.ttf",
-  FugazOne: "f_FugazOne.ttf",
-  Shrikhand: "f_Shrikhand.ttf",
-  RubikMonoOne: "f_RubikMonoOne.ttf",
-  NotoEmoji: "NotoEmoji.ttf",
-};
 
 /** Human labels for the font picker; the key is what `cfg.font` stores. */
 const FONT_LABELS = {
@@ -92,7 +65,7 @@ function decodeFontUrl(url) {
   return m[1] ? globalThis.fflate.inflateSync(bytes) : bytes;
 }
 
-async function loadFont(name, url = FONT_DIR + (fontFiles[name] || "")) {
+async function loadFont(name, url = fontUrls[name]) {
   if (fontCache.has(name)) return fontCache.get(name);
   const packed = decodeFontUrl(url);
   let buf;
@@ -111,82 +84,7 @@ async function loadFont(name, url = FONT_DIR + (fontFiles[name] || "")) {
 
 /* ------------------------------------------------------------------ state */
 
-const STORE_KEY = "textplate.cfg.v1";
-
-/**
- * Merge a plain object over the defaults, keeping only keys of the right type.
- *
- * Shared by the boot path and by "Load config", because a file and a saved
- * session are the same shape and two copies of this loop would drift: the
- * version that forgot to run `migrateCfg` would drop a legacy `icon` pair.
- */
-function mergeCfg(saved, base = DEFAULTS) {
-  if (!saved || typeof saved !== "object") return { ...base };
-  const out = { ...base };
-  for (const k of Object.keys(base)) {
-    if (!(k in saved)) continue;
-    if (typeof saved[k] !== typeof base[k]) continue;
-    out[k] = saved[k];
-  }
-  return migrateCfg(saved, out);
-}
-
-/**
- * Restore the last session.
- *
- * Only plain values are stored. A user-loaded font cannot be restored (the file
- * itself is gone), so `font` is validated against the built-in list and silently
- * falls back rather than leaving the app pointing at a face it cannot load.
- */
-function restoreCfg(base) {
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch { /* private mode */ }
-  const out = mergeCfg(saved, base);
-  // A saved config can name a font that is no longer offered — the emoji face
-  // used to be selectable as "Emoji only", and earlier builds let you load your
-  // own file under its filename. Neither appears in the picker any more, so
-  // snapping them to the default is what keeps the label, the list and the
-  // model describing the same font.
-  if (!Object.prototype.hasOwnProperty.call(fontFiles, out.font) || out.font === EMOJI_FONT) {
-    out.font = base.font;
-  }
-  return migrateCfg(saved, out);
-}
-
-/**
- * Bring an older saved config forward.
- *
- * A config written before the four slots has one `icon` and one `iconSide` and
- * no `icons` map. `foldLegacyIcon` moves that pair onto the map, and it is
- * called here on the SAVED object rather than on the merge result — `icons` is
- * always present after merging in the defaults, so the merged object cannot
- * tell an old save from a new one.
- *
- * A save that HAS an `icons` key owns its slots, even when all four are empty.
- * Without that check an intentionally blank keychain would come back with the
- * default heart on the left.
- */
-function migrateCfg(saved, out) {
-  const folded = foldLegacyIcon(saved);
-  if (folded && folded.icons) out.icons = cleanIcons(folded.icons);
-  delete out.icon;
-  delete out.iconSide;
-  // The retired mode is folded on the SAVED object too: merging in the defaults
-  // first would hide it, since `mode` is always present afterwards.
-  if (saved && saved.mode === "floating") out.mode = "raised";
-  // Same reason for the retired size flag: `mergeCfg` copies `sizeLine1` from a
-  // saved config but leaves `sizeLine2` at its default, so a design that asked
-  // for one size would come back with two different ones.
-  if (saved && saved.sizeAuto) out.sizeLine2 = out.sizeLine1;
-  delete out.sizeAuto;
-  return out;
-}
-
-function persistCfg() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch { /* private mode */ }
-}
-
-const cfg = restoreCfg(DEFAULTS);
+const cfg = restoreCfg();
 
 /**
  * Which level of the interface is showing.
@@ -1032,13 +930,13 @@ function updateModeHint() {
  * Populate the font picker from the bundled font map.
  *
  * The picker used to be a hand-written <option> list in the markup, separate
- * from the `fontFiles` table the loader actually uses. Adding a font meant
+ * from the font map the loader actually uses. Adding a font meant
  * editing both, and forgetting left the font bundled but unreachable.
  */
 /**
  * Font names available as text faces, in picker order.
  */
-const textFontNames = () => Object.keys(fontFiles).filter((n) => n !== EMOJI_FONT);
+const textFontNames = () => Object.keys(fontUrls).filter((n) => n !== EMOJI_FONT);
 
 function buildFontList() {
   const list = $("fontlist");
@@ -1065,7 +963,7 @@ function buildFontList() {
 }
 
 function setFont(name) {
-  if (!Object.prototype.hasOwnProperty.call(fontFiles, name)) return;
+  if (!Object.prototype.hasOwnProperty.call(fontUrls, name)) return;
   cfg.font = name;
   for (const b of $("fontlist").children) {
     b.setAttribute("aria-selected", b.dataset.v === name ? "true" : "false");
@@ -1082,7 +980,7 @@ function paintFontLabel() {
   label.textContent = FONT_LABELS[name] || name || "Font";
   // The closed control is a sample too — that is the only place the face is
   // visible without opening anything.
-  btn.style.fontFamily = Object.prototype.hasOwnProperty.call(fontFiles, name) && name !== EMOJI_FONT
+  btn.style.fontFamily = Object.prototype.hasOwnProperty.call(fontUrls, name) && name !== EMOJI_FONT
     ? `kg-${name}, ui-sans-serif` : "";
 }
 
@@ -1146,7 +1044,7 @@ let fontFacesInstalled = false;
 async function installFontFaces() {
   if (fontFacesInstalled) return;
   fontFacesInstalled = true;
-  for (const [name, url] of Object.entries(fontFiles)) {
+  for (const [name, url] of Object.entries(fontUrls)) {
     if (name === EMOJI_FONT) continue;
     try {
       const bytes = decodeFontUrl(url);
@@ -1516,7 +1414,7 @@ async function doBuild() {
       wb.style.display = "none";
     }
     updateLegend();
-    persistCfg();
+    persistCfg(cfg);
     dirty = true;
   } catch (err) {
     console.error(err);
@@ -2715,17 +2613,10 @@ function loadCfg(file) {
   if (!file) return;
   const sel = $("cfgFile");
   file.text().then((text) => {
-    let data;
-    try { data = JSON.parse(text); } catch { throw new Error("that file is not JSON"); }
     const notes = [];
-    // Two spellings, and they are NOT interchangeable for `ringSlot`: the CLI's
-    // ring_slot is a multiple of the hole, this app's is millimetres. Detect
-    // which side wrote the file before converting, or a 7 mm slot becomes 28.
-    const next = looksLikePython(data) ? fromPython(data, notes) : mergeCfg(data);
-    // No font check here: boot runs `restoreCfg` on what is written below, and
-    // that is where an unavailable face is snapped back. Checking twice would
-    // be two places to keep right.
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    const next = parseCfg(text, notes);
+    // The boot path validates the font when it restores the imported design.
+    persistCfg(next);
     if (notes.length) console.info("config import:", notes);
     location.reload();
   }).catch((err) => {

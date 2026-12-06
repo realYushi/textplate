@@ -33,16 +33,13 @@ jobs:
         with:
           node-version: 22
 
-      # No `npm install`: build.mjs has no dependencies and the app vendors
-      # Clipper/opentype.js/earcut/fflate. There is no lockfile to cache and no
-      # supply chain to pull in for a static file.
-      - name: Build the single-file app
-        run: node web/build.mjs
+      - name: Install browser build dependencies
+        run: npm ci --prefix web
 
-      # The test is the reason to trust the artefact: a stale icons.js or a
-      # broken extrude produces a page that loads and draws the wrong keychain,
-      # which no build error would catch. 25 s.
-      - name: Check the app it just built
+      - name: Build the single-file app
+        run: npm run build --prefix web
+
+      - name: Check mesh generation
         run: node web/_test.mjs
 
       - name: Check the icon grid is current

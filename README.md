@@ -36,20 +36,21 @@ git clone …/textplate && cd textplate
 python3 -m venv .venv && .venv/bin/pip install numpy shapely freetype-py
 .venv/bin/python -m textplate make --text Hello -o out
 
-node web/build.mjs              # the browser app -> web/dist/textplate.html
+npm ci --prefix web             # install the browser build dependency
+npm run build --prefix web      # the browser app -> web/dist/textplate.html
 open web/dist/textplate.html
 ```
 
-Python 3.10+, no GUI toolkit needed. Node is only needed for the browser app;
-`web/build.mjs` has no dependencies, so it needs no `npm install`.
+The CLI needs Python 3.10+. Building the browser app uses Node.js and npm.
+The generated HTML opens directly in a browser.
 
 The browser app is not in the repository (`web/dist/` is generated, and 2.5 MB of
 inlined fonts does not belong in git) — build it once with the command above.
 
 Live at **https://textplate.yushi91.com/**, served by **GitHub Pages** from
 `.github/workflows/pages.yml` on every push to `main`: the workflow builds the
-single file, runs the watertight-mesh test against the artefact it just built,
-and publishes `web/dist/`. No `npm install`, no lockfile, no secrets.
+single file with the locked esbuild version, runs the mesh and icon checks,
+and publishes `web/dist/`.
 
 The custom domain is a DNS-only CNAME — `textplate` → `realyushi.github.io`,
 proxy **off** — registered in the repo's Pages settings. GitHub serves the site

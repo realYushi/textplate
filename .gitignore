@@ -3,7 +3,7 @@ out/
 __pycache__/
 *.egg-info/
 
-# build output: `node web/build.mjs` regenerates this single-file app
+# Generated standalone browser app
 web/dist/
 
 # slicer/test artefacts that land in the working directory
@@ -11,7 +11,6 @@ result.json
 
 .DS_Store
 
-# Nothing in this repo installs dependencies: the app vendors its libraries and
-# the build is a plain `node web/build.mjs`. Listed anyway so a stray
-# `npm install` from a one-off tool never gets committed.
+# Browser build dependencies
 node_modules/
+!/web/package-lock.json

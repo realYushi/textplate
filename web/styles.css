@@ -1,0 +1,640 @@
+  /* Every themed colour is a token here; components below never hardcode one,
+     so a theme is a pure variable swap (no duplicated rules, no drift). */
+  :root, [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0a0c10;
+    --panel: #12151c;
+    --panel2: #1a1e27;
+    --panel3: #222834;
+    --line: #262c38;
+    --line2: #333b4a;
+    --fg: #e9edf5;
+    --dim: #8794a9;
+    --dim2: #75829a;   /* 4.7:1 on the panel — dim2 carries real text (.note, .stat) */
+    --accent: #4f9dff;
+    --accentfg: #05121f;
+    --ok: #4ade80;
+    --warnfg: #f3d9a5;
+    --warnbg: #2a2114;
+    --warnline: #5c4a22;
+    --hover: #191d26;
+    --thumb: #2b3340;
+    --thumb2: #3a4453;
+    --glass: rgba(0, 0, 0, 0.55);
+    --dropbg: rgba(0, 0, 0, 0.7);
+    --iconon: #16283d;
+    --stage: #0f1116;   /* painted by the canvas renderer, not by CSS */
+    --shadow: 0.45;     /* ambient level handed to the rasteriser */
+  }
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #eef1f6;
+    --panel: #ffffff;
+    --panel2: #f7f8fb;
+    --panel3: #eceff5;
+    --line: #e0e4ec;
+    --line2: #c4ccd9;
+    --fg: #171a20;
+    --dim: #4e5666;
+    --dim2: #626b7a;   /* >= 4.5:1 on the panel — dim2 carries real text (.note, .stat) */
+    --accent: #2f6fe4;
+    --accentfg: #ffffff;
+    --ok: #1f9d55;
+    --warnfg: #7a5713;
+    --warnbg: #fdf6e6;
+    --warnline: #ecd9a8;
+    --hover: #eef1f7;
+    --thumb: #ccd3de;
+    --thumb2: #b6bfcd;
+    --glass: rgba(255, 255, 255, 0.78);
+    --dropbg: rgba(240, 243, 248, 0.86);
+    --iconon: #e3ecfd;
+    --stage: #e7ebf2;
+    --shadow: 0.56;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--fg);
+    font: 13px/1.45 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* A 9 px track between the panel and the stage on a wide screen, a 26 px
+     track between them on a narrow one. A real grid track rather than an
+     absolutely-positioned strip: an overlay would swallow the slice of canvas
+     it covers, and on a phone that slice is where a thumb drags the model. */
+  .app {
+    display: grid; height: 100%;
+    grid-template-columns: var(--side-w, 316px) 9px 1fr;
+    grid-template-rows: 1fr;
+  }
+  .side { grid-column: 1; grid-row: 1; }
+  .stage { grid-column: 3; grid-row: 1; }
+  .gutter { grid-column: 2; grid-row: 1; }
+
+  /* ---------------- sidebar ---------------- */
+  .side {
+    /* No border on the edge the gutter sits on: the gutter draws that 1 px
+       itself, and two lines on adjacent pixels read as a 2 px seam. */
+    background: var(--panel);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 9px;
+    padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
+  }
+  .brand b { font-size: 14.5px; letter-spacing: .2px; }
+  /* No tagline. The mode segment and the theme button leave this row ~97 px,
+     and "offline keychain maker" needs ~110: the sentence only ever appeared
+     as "textplate · offli…". The words live on the wordmark's title and in the
+     page title instead of being clipped here. */
+  .brand > div:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button.theme {
+    display: grid; place-items: center; flex: none;
+    width: 28px; height: 28px; padding: 0; border-radius: 8px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--dim);
+    cursor: pointer; transition: color .12s, border-color .12s, background .12s;
+  }
+  button.theme:hover { color: var(--fg); border-color: var(--line2); background: var(--panel3); }
+  button.theme svg { width: 15px; height: 15px; display: block; }
+  button.theme svg path, button.theme svg circle { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 10px var(--accent); flex: none;
+  }
+  .tabs { display: flex; gap: 2px; padding: 7px 9px 0; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    flex: 1; background: transparent; border: 0; border-bottom: 2px solid transparent;
+    color: var(--dim); padding: 8px 4px 7px; cursor: pointer; font: inherit;
+    font-size: 12px; font-weight: 600; border-radius: 6px 6px 0 0; margin-bottom: -1px;
+  }
+  .tabs button:hover { color: var(--fg); background: var(--hover); }
+  .tabs button.on { color: var(--fg); border-bottom-color: var(--accent); background: var(--panel2); }
+
+  .scroll { overflow-y: auto; overscroll-behavior: contain; padding: 13px 14px 22px; flex: 1; min-height: 0; }
+  .scroll::-webkit-scrollbar { width: 10px; }
+  .scroll::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 9px; border: 2px solid var(--panel); }
+  .scroll::-webkit-scrollbar-thumb:hover { background: var(--thumb2); }
+  .page { display: none; animation: fade .12s ease-out; }
+  .page.on { display: block; }
+
+  .modeseg {
+    display: flex; gap: 2px; background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 7px; padding: 2px; margin-left: auto;
+  }
+  .modeseg button {
+    background: none; border: 0; color: var(--dim); font: inherit; font-size: 10px;
+    font-weight: 600; padding: 3px 7px; border-radius: 5px; cursor: pointer;
+    letter-spacing: .2px; transition: color .12s, background .12s;
+  }
+  .modeseg button:hover { color: var(--fg); }
+  .modeseg button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+
+  /* The panel can be dragged down to 240 px, where the wordmark was the thing
+     that gave way — it is the only flexible item in the brand row, so it
+     collapsed to "t…". Below 340 px the row wraps instead: the name gets its
+     own line, the segment and the theme button share the next one. Costs about
+     20 px of height and loses nothing; truncating the name to one letter was
+     worse than either. A container query, not a media query: the trigger is the
+     PANEL's width, which the window width says nothing about. Placed after the
+     rules it overrides, because it carries the same specificity and source
+     order is what decides. */
+  .side { container-type: inline-size; container-name: panel; }
+  @container panel (max-width: 340px) {
+    .dot { display: none; }
+    .brand { flex-wrap: wrap; row-gap: 8px; padding-left: 12px; padding-right: 10px; }
+    /* Full-width first line, so the segment and theme drop below it. */
+    .brand > div:first-of-type { flex: 1 0 100%; }
+    .modeseg { margin-left: 0; }
+    button.theme { margin-left: auto; }
+  }
+
+  /* ---------------------------------------------------------- icon picker
+   * A grid of baked outlines. Not a CSS emoji grid: the bundled Noto Emoji is
+   * line art, and every platform would otherwise draw these tiles in its own
+   * colour emoji font — so the picker showed a rainbow 🌈 and the keychain came
+   * out as an outline of one. The tiles draw the SAME path the model extrudes
+   * (see _presets.mjs), which is also why they need no font at all and can paint
+   * before the 0.9 MB emoji face is inflated. */
+  /* One row per theme (they are 8 wide, so a group IS a row). Wrapping each
+   * group in its own grid rather than one 40-cell grid gives screen readers a
+   * named "group" boundary between themes — adjacent groups are otherwise a
+   * run of 40 identical buttons with no hint that the subject changed. */
+  .iconpick { margin: 0 0 10px; }
+  /* Capped, because below 880 px the panel goes full-width and 8 columns of
+   * 1fr turned each tile into a 100 px square — a picker that filled the whole
+   * screen for forty 3 mm shapes. The cap keeps the grid the same visual weight
+   * as the text field it sits under, and the 8-column rows still mean a group is
+   * a row. */
+  .iconrow { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px;
+    max-width: 406px; }
+  .iconrow + .iconrow { margin-top: 6px; }
+  .iconpick button {
+    aspect-ratio: 1; display: grid; place-items: center; padding: 5px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    cursor: pointer; color: var(--fg);
+    transition: border-color .12s, background .12s, color .12s, transform .08s;
+  }
+  .iconpick button svg { width: 100%; height: 100%; display: block; }
+  .iconpick button svg path { fill: currentColor; }
+  .iconpick button:hover { border-color: var(--line2); background: var(--panel3); }
+  .iconpick button:active { transform: scale(.93); }
+  .iconpick button.on { border-color: var(--accent); background: var(--iconon); color: var(--accent); }
+  .iconpick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* A tile that holds an icon on a side the picker is not aimed at. Tiles can
+   * be in use in up to four places at once, so "this shape is used" and "this
+   * shape is used HERE" are two different facts and need two different marks. */
+  .iconpick button.used::after {
+    content: ""; position: absolute; top: 3px; right: 3px;
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--accent); opacity: .55;
+  }
+  .iconpick button { position: relative; }
+
+  /* ---- icon slots: one box per side, each with its own glyph
+   * A box is both a display of what that side holds and the switch that aims
+   * the grid at it; the × empties the side. That is why this is a row of boxes
+   * rather than a single field plus a position dropdown — the four positions
+   * are four independent answers, not one answer placed four ways. */
+  /* Same cap as the tile grid below it. Without it the four side boxes took
+     the full width of a narrow panel (176 px square each at 760 px wide) and
+     floated as four giant empty cards over a grid that had correctly stopped
+     at 406: the two rows are one control and have to share one measure. */
+  .iconslots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+    max-width: 406px; margin: 0 0 8px; }
+  .iconslot {
+    position: relative;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    min-width: 0; padding: 5px 4px 4px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    cursor: pointer; transition: border-color .12s, background .12s;
+  }
+  .iconslot:hover { border-color: var(--line2); }
+  /* The side the picker is aimed at. Only ever one, because the grid has one
+   * set of pressed tiles and they have to mean one thing. */
+  .iconslot.aim { border-color: var(--accent); background: var(--iconon); }
+  /* Occupied. An aimed-but-empty slot is a real state: "click a tile to put it
+   * here", which is exactly when the hint matters. */
+  .iconslot.on { color: var(--accent); }
+  .iconslot .glyph {
+    width: 20px; height: 20px; flex: none; display: grid; place-items: center;
+    font-size: 16px; line-height: 1;
+  }
+  .iconslot .glyph svg { width: 100%; height: 100%; display: block; fill: currentColor; }
+  .iconslot .name {
+    max-width: 100%; font-size: 9.5px; color: var(--dim2);
+    text-transform: uppercase; letter-spacing: .4px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  /* Sits in the corner rather than in the flex flow: four boxes in a 285 px
+   * panel leave about 60 px each, and the clear button is the one thing that
+   * can be overlapped without hiding which side this is. */
+  .iconslot .x {
+    position: absolute; top: 1px; right: 1px;
+    width: 14px; height: 14px; padding: 0;
+    display: grid; place-items: center; font-size: 11px; line-height: 1;
+    background: none; border: 0; color: var(--dim2); cursor: pointer; border-radius: 4px;
+  }
+  .iconslot .x:hover { color: var(--fg); background: var(--panel3); }
+  .iconslot .x[hidden] { display: none; }
+  .note a { color: var(--accent); text-decoration: none; border-bottom: 1px solid transparent; }
+  .note a:hover { border-bottom-color: currentColor; }
+
+  @keyframes fade { from { opacity: .5; transform: translateY(-2px); } }
+
+  label.row { display: block; margin: 0 0 12px; }
+  .row.block { display: block; margin: 0 0 12px; }
+  label.row > span, .row.block > span {
+    display: flex; justify-content: space-between; align-items: baseline;
+    color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .55px; margin-bottom: 5px;
+  }
+  label.row > span em, .row.block > span em { font-style: normal; color: var(--fg); text-transform: none; letter-spacing: 0;
+    font-variant-numeric: tabular-nums; font-size: 11.5px; }
+
+  input[type=text], input[type=number], select, textarea {
+    width: 100%; background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: inherit; outline: none;
+    transition: border-color .12s;
+  }
+  textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  select { cursor: pointer; }
+  kbd {
+    display: inline-block; padding: 0 4px; border-radius: 4px;
+    border: 1px solid var(--line2); background: var(--panel2);
+    font: inherit; font-size: 10.5px; line-height: 1.5;
+  }
+  .linkbtn {
+    background: none; border: 0; padding: 0; margin: 0 0 0 2px;
+    font: inherit; color: var(--accent); cursor: pointer;
+    text-decoration: underline; text-underline-offset: 2px;
+  }
+  .linkbtn:hover { color: var(--fg); }
+  /* --------------------------------------------------------------- fonts
+   * A real listbox, because a native popup renders its options in the system
+   * font no matter what font-family they carry. Each row is a sample. */
+  .fontpick { position: relative; }
+  .fontbtn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 7px 9px; border-radius: 8px; cursor: pointer;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--fg);
+    font-size: 14px; line-height: 1.2; text-align: left; transition: border-color .12s, background .12s;
+  }
+  .fontbtn:hover { border-color: var(--line2); }
+  .fontbtn:focus-visible { border-color: var(--accent); outline: 2px solid var(--iconon); outline-offset: 1px; }
+  .fontbtn svg { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--dim); stroke-width: 2; }
+  .fontbtn[aria-expanded="true"] { border-color: var(--accent); }
+  .fontlist {
+    position: absolute; left: 0; top: calc(100% + 4px); z-index: 20;
+    /* On a narrow window the panel goes full-width and a 20-row list stretched
+       the full 840 px reads as a table, not a menu. Cap the width so it stays a
+       dropdown at every size. NB `min-width: 100%` cannot be used to make it at
+       least as wide as the button: min-width beats max-width in CSS, so the cap
+       silently stopped applying. */
+    width: min(100%, 340px);
+    max-height: 264px; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--line2); border-radius: 9px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .28); padding: 4px;
+  }
+  .fontlist[hidden] { display: none; }
+  .fontlist button {
+    display: block; width: 100%; text-align: left; padding: 7px 9px;
+    background: none; border: 0; border-radius: 6px; cursor: pointer;
+    color: var(--fg); font-size: 15px; line-height: 1.35;
+  }
+  .fontlist button:hover, .fontlist button.focus { background: var(--panel3); }
+  .fontlist button[aria-selected="true"] { background: var(--iconon); color: var(--accent); }
+  /* ------------------------------------------------------------- sliders
+   * The value used to live only in the number to the right, because a native
+   * range draws an unfilled track: at a glance every slider looked like it was
+   * at zero. The filled portion is painted here from a `--p` custom property
+   * that app.js keeps in step with the input's value (CSS cannot read `value`
+   * itself), so the thumb and the fill agree by construction.
+   *
+   * A 4 px track with a 14 px thumb also puts the thumb's centre on the value,
+   * which is what makes "is this exactly 8.00?" readable without the label. */
+  input[type=range] {
+    --p: 0%;
+    width: 100%; height: 18px; margin: 0; cursor: pointer;
+    appearance: none; -webkit-appearance: none; background: transparent;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right,
+      var(--accent) 0 var(--p), var(--thumb) var(--p) 100%);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 14px; height: 14px; border-radius: 50%; margin-top: -5px;
+    background: var(--panel); border: 2px solid var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+    transition: transform .1s, border-color .12s;
+  }
+  input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.12); }
+  input[type=range]:active::-webkit-slider-thumb { transform: scale(1.24); }
+  input[type=range]::-moz-range-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right,
+      var(--accent) 0 var(--p), var(--thumb) var(--p) 100%);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--panel); border: 2px solid var(--accent);
+  }
+  input[type=range]:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px;
+  }
+  /* A dimmed row keeps its slider visible but stops inviting a drag. */
+  .off input[type=range]::-webkit-slider-thumb { border-color: var(--dim2); }
+  input[type=color] {
+    width: 100%; height: 32px; padding: 0; border: 1px solid var(--line2);
+    border-radius: 8px; background: none; cursor: pointer;
+  }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 3px; }
+  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel2); }
+  .seg button {
+    flex: 1; background: transparent; border: 0; color: var(--dim); padding: 7px 3px;
+    cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+    border-right: 1px solid var(--line); transition: background .12s, color .12s;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { color: var(--fg); }
+  .seg button.on { background: var(--accent); color: var(--accentfg); }
+
+  .chk.sub { margin-left: 22px; font-size: 11.5px; color: var(--dim); }
+  .chk.sub input { width: 13px; height: 13px; }
+  .chk { display: flex; align-items: center; gap: 8px; margin: 0 0 11px; color: var(--dim); cursor: pointer; user-select: none; }
+  .chk input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+  .chk.on { color: var(--fg); }
+
+  /* Colour picker: four filament swatches per role, so the only choices are
+     the spools actually on the rack. */
+  .swatches { display: grid; gap: 7px; }
+  .swrow { display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 8px; }
+  .swrow > span { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .45px; }
+  .swrow .sw { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .swbtn {
+    height: 26px; border-radius: 6px; border: 1px solid var(--line); cursor: pointer;
+    position: relative; padding: 0; transition: border-color .12s, transform .08s;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);
+  }
+  .swbtn:hover { border-color: var(--line2); }
+  .swbtn:active { transform: scale(.96); }
+  .swbtn.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--iconon), inset 0 0 0 1px rgba(0,0,0,.18); }
+  /* A tick is the only mark that reads on both white and black. */
+  .swbtn.on::after {
+    content: ""; position: absolute; inset: 0; margin: auto; width: 9px; height: 5px;
+    border-left: 2px solid; border-bottom: 2px solid; transform: rotate(-45deg) translate(1px, -1px);
+  }
+  .swbtn[data-dark="1"].on::after { color: #fff; }
+  .swbtn[data-dark="0"].on::after { color: #111; }
+
+  /* ---------------- notes and dividers ---------------- */
+  .divider { border: 0; border-top: 1px solid var(--line); margin: 4px 0 13px; }
+  .note { color: var(--dim2); font-size: 11.5px; margin: -5px 0 12px; line-height: 1.4; }
+
+  /* A control that has no effect in the current mode. Fading is done with a
+     class (per-theme value) instead of an inline opacity, because 0.35 that
+     reads as "disabled" on near-black renders as "invisible" on near-white. */
+  .off { --offop: .35; opacity: var(--offop); pointer-events: none; }
+  [data-theme="light"] .off { --offop: .5; }
+
+  /* ---------------- splitter ----------------
+   * The whole track is the target, not a 1 px line: 9 px is hittable with a
+   * mouse, and on a phone the track grows because the thing grabbing it is not
+   * a cursor. `touch-action: none` stops the page from reading the drag as a
+   * scroll. */
+  .gutter {
+    position: relative; z-index: 5; background: transparent;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    cursor: col-resize;
+  }
+  .gutter::after {
+    content: ""; position: absolute; background: var(--line);
+    transition: background .12s; inset: 0 auto 0 0; width: 1px;
+  }
+  .gutter:hover::after, .gutter.on::after { background: var(--accent); }
+  .gutter:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* Three dots in the middle of the strip: the one affordance that says "this
+     edge moves" without costing a label. */
+  .gutter i {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: block; opacity: .55; transition: opacity .12s;
+    width: 3px; height: 26px; border-radius: 2px; background: var(--line2);
+  }
+  .gutter:hover i, .gutter.on i { opacity: 1; }
+  @media (hover: none) and (pointer: coarse) {
+    .app { grid-template-columns: var(--side-w, 316px) 16px 1fr; }
+    .gutter i { width: 4px; height: 34px; }
+  }
+
+  /* ---------------- stage ---------------- */
+  .stage { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+  .bar {
+    display: flex; align-items: center; gap: 7px; padding: 8px 12px;
+    border-bottom: 1px solid var(--line); background: var(--panel); min-height: 46px;
+  }
+  .stat { color: var(--dim2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+          overflow: hidden; text-overflow: ellipsis; }
+  .stat b { color: var(--fg); font-weight: 600; }
+  /* The separator is drawn by the <i> but the SPACING is a gap on the flex
+     container, so hiding a segment never glues two numbers together. */
+  .stat { display: flex; align-items: baseline; gap: 0; }
+  .stat > * + *::before { content: ""; }
+  .stat i { font-style: normal; color: var(--dim2); padding: 0 6px; }
+  .stat .placeholder { color: var(--dim); font-style: italic; }
+  .titleblock { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+  .spacer { flex: 1; min-width: 8px; }
+
+  /* --------------- export ---------------
+   * Buttons only. The width control and the camera presets that used to sit
+   * beside them are gone from the bar: the width is the canvas guide (drag its
+   * ends, or double-click a chip to type one) and the camera is the canvas. */
+
+  button.btn {
+    background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 11px; cursor: pointer; font: inherit; font-weight: 600;
+    white-space: nowrap; transition: background .12s, border-color .12s;
+  }
+  button.btn:hover { border-color: var(--line2); background: var(--panel3); }
+  /* 118 px floor because the busy label is "Generating…" and the idle one is a
+     couple of words: without it the button reflows and the bar jumps right at
+     the moment the user is watching it. */
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentfg); min-width: 118px; }
+  button.btn.primary:hover { filter: brightness(1.07); }
+  /* Two different kinds of disabled. "Nothing to export" is a plain refusal
+     and has to look like one; "generating" is real work in progress, which is
+     the only state that earns a progress cursor. They used to share one rule,
+     so an empty text field showed a progress cursor over a button that was
+     never going to make progress. */
+  button.btn:disabled { opacity: .5; cursor: not-allowed; }
+  button.btn.busy { cursor: progress; }
+
+  .viewwrap { flex: 1; min-height: 0; position: relative; }
+  /* The placeholder model, faded. Not `opacity: 0`: the canvas still has to be
+     draggable and the fade is the only thing saying "this is not your piece".
+     The dimension overlay fades with it, because the numbers printed on it
+     describe the placeholder's size, not anything the user asked for. */
+  .viewwrap.empty canvas { opacity: .42; transition: opacity .18s; }
+  /* Inline dimension editor: floats over the canvas at the chip it edits. */
+  .dims {
+    position: absolute; display: flex; align-items: center; gap: 4px;
+    padding: 3px 6px 3px 7px; border-radius: 7px;
+    background: var(--panel); border: 1px solid var(--accent);
+    box-shadow: 0 6px 20px rgba(0,0,0,.28); z-index: 4;
+  }
+  .dims[hidden] { display: none; }
+  .dims input {
+    width: 58px; padding: 2px 0; border: 0; background: transparent;
+    color: var(--fg); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .dims input:focus { outline: none; }
+  .dims .unit { font-size: 10.5px; color: var(--dim); }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  /* The overlay sits exactly on top of the view canvas and is transparent to
+     pointer events: hit testing happens on #cv, which owns the gesture state, so
+     there is one place that decides between orbit, pan and resize. */
+  canvas#ov { position: absolute; inset: 0; pointer-events: none; }
+  canvas#cv.pinch { cursor: ew-resize; }
+  canvas.drag { cursor: grabbing; }
+  canvas.pan { cursor: move; }
+  canvas.busy { cursor: progress; }
+  .hint {
+    position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%);
+    color: var(--dim); font-size: 11.5px; background: var(--glass); padding: 5px 12px; border-radius: 20px;
+    backdrop-filter: blur(8px); pointer-events: none; transition: opacity .4s;
+    border: 1px solid var(--line);
+    white-space: nowrap;   /* never wrap into the legend */
+  }
+  .hint.gone { opacity: 0; }
+  /* A touch screen has no right button and no wheel, so the mouse wording is a
+     lie told to a thumb. `.for-touch` is the only one shown where the primary
+     input is coarse; both are in the DOM so neither is a second source of
+     truth about the gestures the code implements. */
+  .hint .for-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint .for-mouse { display: none; }
+    .hint .for-touch { display: inline; }
+    /* The hint is the only place the gestures are written down, so it has to
+       survive on a phone — but one short line, not a paragraph. */
+    .hint { font-size: 11px; padding: 4px 10px; bottom: 9px; }
+  }
+  .warnbox {
+    position: absolute; left: 14px; top: 14px; max-width: 340px;
+    background: var(--warnbg); border: 1px solid var(--warnline); color: var(--warnfg);
+    padding: 9px 12px; border-radius: 10px; font-size: 12px; display: none;
+  }
+  .warnbox div { padding: 2px 0; }
+  .warnbox div.note { color: var(--dim2); }
+  /* Notes only — nothing is wrong, so drop the alert colour entirely. */
+  .warnbox.calm { background: var(--glass); border-color: var(--line); color: var(--dim);
+                  backdrop-filter: blur(8px); }
+  .legend {
+    position: absolute; right: 14px; bottom: 14px; display: flex; gap: 10px;
+    background: var(--glass); backdrop-filter: blur(8px); padding: 7px 11px; border-radius: 9px;
+    border: 1px solid var(--line); font-size: 11.5px; color: var(--dim); pointer-events: none;
+  }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .legend i { width: 9px; height: 9px; border-radius: 3px; display: block; }
+
+  /* Narrow: the hint and the legend would collide, and the status text has no
+     room for its middle segment. Drop both, keep the numbers. */
+  @media (max-width: 1180px) {
+    /* Hidden only where it would collide with the legend. A coarse pointer keeps
+       it regardless of width: that is the case with no other way to learn the
+       gestures. */
+    .hint { display: none; }
+    /* Drop the triangle count; the separators keep their own spacing, so the
+       remaining segments stay readable instead of running together. */
+    .stat .tris, .stat i:nth-of-type(2) { display: none; }
+  }
+  @media (max-width: 1180px) and (hover: none) and (pointer: coarse) {
+    .hint { display: block; }
+  }
+  @media (max-width: 880px) {
+    /* Stacked: the stage takes the top track, the splitter the middle one, the
+       panel the rest. Explicit placement, not `order`: `order` reorders the
+       items but leaves the tracks where they were, so the rows and the content
+       would disagree.
+
+       The `min()` is for the on-screen keyboard. When a field on a phone takes
+       focus the visual viewport collapses to roughly half, and a plain 58% then
+       left the panel 184 px of which 129 px was visible list — the box being
+       typed into sat under the keyboard. Capping the stage's height so the panel
+       always keeps 200 px fixes the case that matters most, typing, without a
+       single line of JS and without touching the case where the stage is
+       deliberately small. */
+    .app {
+      grid-template-columns: 1fr;
+      grid-template-rows: min(var(--stage-h, 58%), calc(100% - 226px)) 26px 1fr;
+    }
+    .stage { grid-column: 1; grid-row: 1; min-height: 0; }
+    .gutter { grid-column: 1; grid-row: 2; cursor: row-resize; }
+    .gutter::after { inset: auto 0 0 0; width: auto; height: 1px; }
+    .gutter i { width: 34px; height: 4px; }
+    .side { grid-column: 1; grid-row: 3; }
+  }
+  @media (max-width: 720px) {
+    .legend { display: none; }
+    /* The stat is a build report — triangle count and milliseconds. On a phone
+       it costs a whole wrapped row of a 390 px bar, and the canvas below pays
+       for it in pixels. The buttons are what hands are here for, so the report
+       goes. An ERROR is not a report, though: hiding that would leave a broken
+       build with no explanation anywhere on screen, so `.err` brings the line
+       back and it is allowed to wrap. */
+    .bar { flex-wrap: wrap; row-gap: 6px; min-height: 0; padding: 7px 10px; }
+    .titleblock { flex: 1 0 100%; order: 3; }
+    .stat { display: none; }
+    /* Not a report, so it survives: a failure has nothing else on screen to
+       explain it, and `.ph` is the "no text yet" line that tells a first-time
+       visitor what to type. */
+    .stat.err, .stat.ph { display: block; }
+    /* The primary action lands alone on the second row, so push it to the same
+       edge it sits on at every other width rather than leaving it stranded at
+       the left under the status text. */
+    button.btn.primary { margin-left: auto; }
+    .spacer { display: none; }
+  }
+  /* Respect the OS setting. The transforms here are 2-4 px presses and 12 ms
+     colour fades — pleasant for most people, and exactly the kind of movement
+     that makes some people motion-sick. `transition: none` keeps every state
+     change, it just stops animating it. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+  /* ---------------------------------------------------------- two levels
+   * Simple is not a different app, it is the same app with the rows that have a
+   * sensible default removed from view. Nothing is disabled: every value keeps
+   * its meaning and every control keeps working in simple mode; Advanced only
+   * decides what is SHOWN. Toggling a body class (rather than rebuilding the
+   * DOM) means the single set of bindings in app.js serves both levels.
+   *
+   * These rules sit at the END of the sheet on purpose: `[data-adv]` and the
+   * component selectors it must beat (`label.row`, `.chk`, `.row2`) all have
+   * specificity (0,1,0), so source order is what decides.
+   * ---------------------------------------------------------------------- */
+  [data-adv], body:not(.adv) [data-adv] { display: none; }
+  /* Each hidden element must be restored to ITS OWN display type, not to a
+     blanket `block`: `.row2` is a two-column grid, and forcing block on it
+     stacked "line gap" and "tracking" vertically. */
+  body.adv .row2[data-adv] { display: grid; }
+  body.adv label.row[data-adv] { display: block; }
+  body.adv label.chk[data-adv] { display: flex; }
+  body.adv div[data-adv] { display: block; }
+  body.adv button[data-adv] { display: inline-block; }
+  /* In simple mode there is nothing worth tabbing between, so the three pages
+     become one scroll and the tab strip disappears. */
+  body:not(.adv) #tabs { display: none; }
+  body:not(.adv) .page, body:not(.adv) .page.on { display: block; }
+  /* Simple mode collapses three tabs into one scroll, so the groups that the
+     tabs used to separate need a visible boundary again. */
+  .sep { display: none; }
+  body:not(.adv) .sep { display: block; border: 0; border-top: 1px solid var(--line); margin: 16px 0 14px; }

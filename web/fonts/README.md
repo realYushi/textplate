@@ -39,6 +39,5 @@ none of the faces is under a different licence.
 ## Adding a font
 
 Drop the TTF in this directory and add its family to the font table in
-`../app.js`. `node ../build.mjs` fails if the table and the directory disagree,
-so a font cannot be silently inlined and unreachable, or listed and absent. Add
-a row to the table above in the same commit — the build does not check that.
+`../fonts.js`. The build (`npm run build` from `web/`) reports missing or unlisted
+files. Add a row to the table above in the same commit.

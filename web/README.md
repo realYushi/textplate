@@ -303,9 +303,9 @@ says so in the status line.
 
 One host: **https://textplate.yushi91.com/**, served by GitHub Pages.
 
-`.github/workflows/pages.yml` runs on every push to `main`: it builds the single
-file, runs the watertight-mesh test against the artefact it just built, and
-publishes `web/dist/`. No `npm install`, no lockfile, no secrets.
+`.github/workflows/pages.yml` installs the locked build dependency, builds the
+single file, runs the mesh and icon checks, and publishes `web/dist/` on every
+push to `main`.
 
 The custom domain is DNS state plus one API call, and neither is in this repo:
 
@@ -338,7 +338,8 @@ uses is `localStorage` for the current design, so every visitor's design stays
 on their own machine. Any static host works, and so does `file://`.
 
 ```bash
-node build.mjs                     # writes dist/index.html + dist/textplate.html
+npm ci                            # install the build dependency
+npm run build                     # writes dist/index.html + dist/textplate.html
 ```
 
 There is no deploy command in this repo. A push builds and publishes; that is
@@ -370,7 +371,7 @@ here uses one today.
 ```bash
 python3 -m http.server 8777     # then open http://localhost:8777/index.html
 node _test.mjs                  # build 22 variants + 40 icons, assert watertight meshes
-node build.mjs                  # regenerate dist/textplate.html
+npm run build                   # regenerate dist/textplate.html after npm ci
 node _presets.mjs               # regenerate icons.js after editing the palette
 ```
 
@@ -393,8 +394,9 @@ to `extrudePart`/`groupRings`/`weldContours` that breaks manifoldness shows up
 there immediately, and a stale `icons.js` fails there too, since the test asks
 the generator.
 
-`index.html` + `app.js` + `core.js` + `libs/` + `fonts/` is the unbundled app.
-`build.mjs` inlines all of it into `dist/textplate.html`.
+The development server serves the source HTML, CSS, and JavaScript directly.
+`build.mjs` uses esbuild for JavaScript and embeds it with the styles, libraries,
+and fonts in `dist/textplate.html`.
 
 ### Source map
 
@@ -402,10 +404,13 @@ the generator.
 | --- | --- |
 | `core.js` | Clipper bridge, text + emoji shaping, `simplifyPolys`, `weldContours`, `makeIcon` (emoji → outline), `buildModel`, `extrudePart`, STL/OBJ/3MF writers, `prepareScene` + canvas preview renderer |
 | `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads |
+| `config.js` | JSON config parsing, saved design restoration, legacy migration |
+| `styles.css` | editor layout, themes, and responsive styles |
+| `fonts.js` | font inventory and URLs |
 | `_harness.mjs` | shared browser task space for visual checks — reuse it, do not create spaces per run (that leaked 3.5 GB of renderers once) |
 | `_presets.mjs` | bakes `icons.js` (the icon picker's outlines) out of the font, with the same probes the app uses |
 | `icons.js` | **generated** — `ICON_GROUPS`, one SVG path per palette tile |
-| `build.mjs` | bundler (inlines libs, fonts as data URLs, rewrites `import`) |
+| `build.mjs` | bundles JavaScript with esbuild and packages the standalone HTML |
 | `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2 |
 | `fonts/` | the bundled TTFs |
 
