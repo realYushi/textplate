@@ -37,7 +37,7 @@ NODE = shutil.which("node")
 # One config, spelled out rather than defaulted, so a field that stops
 # round-tripping is visible as a specific number changing.
 SAMPLE = dict(
-    text="Abby", font="DynaPuff", size_line1=9.5, size_line2=6.5, size_auto=False,
+    text="Abby", font="DynaPuff", size_line1=9.5, size_line2=6.5,
     outline=3.25, base_height=4.5, mode="engraved", raise_height=1.25,
     ring_hole=4.5, ring_slot=1.75, ring_wall=2.1, magnet=True, magnet_diameter=6.2,
 )
@@ -157,6 +157,29 @@ class ConfigMapTest(unittest.TestCase):
             cfg = load_data(data, notes)
             self.assertEqual(cfg.mode, "raised", label)
             self.assertTrue(any("floating" in n for n in notes), f"{label}: no note, got {notes}")
+
+    def test_the_retired_size_auto_flag_keeps_the_shape_it_described(self):
+        """A one-size design must not come back with two different sizes.
+
+        Both sliders are read now that the flag is gone, so a saved config that
+        asked for one size would silently grow its second line to the stored
+        `size_line2`. The migration copies the first size across instead.
+        """
+        for data, label in (
+            ({"text": "Zed", "size_auto": True, "size_line1": 12.0, "size_line2": 9.0}, "CLI spelling"),
+            ({"text": "Zed", "sizeAuto": True, "sizeLine1": 12.0, "sizeLine2": 9.0}, "web spelling"),
+        ):
+            notes: list[str] = []
+            cfg = load_data(data, notes)
+            self.assertEqual((cfg.size_line1, cfg.size_line2), (12.0, 12.0), label)
+            self.assertTrue(any("size_auto" in n for n in notes), f"{label}: no note, got {notes}")
+
+        # The flag OFF always meant two sizes, so it must pass through untouched
+        # and say nothing.
+        notes = []
+        cfg = load_data({"text": "Zed", "size_auto": False, "size_line1": 12.0, "size_line2": 9.0}, notes)
+        self.assertEqual((cfg.size_line1, cfg.size_line2), (12.0, 9.0))
+        self.assertEqual(notes, [])
 
     def test_load_reads_either_format_off_disk(self):
         """`Config.load` is the one entry point both formats go through."""

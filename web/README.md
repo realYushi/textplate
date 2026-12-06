@@ -242,11 +242,13 @@ slightly higher ambient so the underside of the plate does not go flat.
   bottom slab, so the model stays manifold).
 - **Live 3D preview** — left-drag orbits, **right-drag pans**, scroll zooms
   (shift+scroll pans, for trackpads without a right button), double-click empty
-  stage to reset the view. The plate outline is smoothed so the text and icon
-  read as one silhouette. Colour legend bottom-right, warnings top-left. The
-  auto-fit frames on the widest extent the model presents at the current
-  elevation *over every azimuth*, so turning holds the scale perfectly still
-  instead of pumping in and out as the silhouette narrows.
+  stage to reset the view. On a touch screen one finger orbits and **two fingers
+  pan and zoom together** — a pinch that also drifts moves the view rather than
+  sliding the model out from under the fingers. The plate outline is smoothed so
+  the text and icon read as one silhouette. Colour legend bottom-right,
+  warnings top-left. The auto-fit frames on the widest extent the model presents
+  at the current elevation *over every azimuth*, so turning holds the scale
+  perfectly still instead of pumping in and out as the silhouette narrows.
 
 ## Export
 

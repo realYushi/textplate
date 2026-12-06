@@ -468,6 +468,35 @@ for (const [name, cfg] of Object.entries(cases)) {
   }
 }
 
+/* ---- the retired sizeAuto flag keeps the shape it described ------------- */
+{
+  const problems = [];
+  for (const [data, label] of [
+    [{ text: "Zed", size_auto: true, size_line1: 12, size_line2: 9 }, "CLI spelling"],
+    [{ text: "Zed", sizeAuto: true, sizeLine1: 12, sizeLine2: 9 }, "web spelling"],
+  ]) {
+    const notes = [];
+    const out = core.fromPython(data, notes);
+    if (out.sizeLine1 !== 12 || out.sizeLine2 !== 12) {
+      problems.push(`${label}: ${out.sizeLine1}/${out.sizeLine2}, wanted 12/12`);
+    }
+    if (!notes.some((n) => n.includes("size_auto"))) problems.push(`${label}: no note, got ${JSON.stringify(notes)}`);
+  }
+  // Flag off always meant two sizes: untouched, and silent.
+  const quiet = [];
+  const two = core.fromPython({ text: "Zed", size_auto: false, size_line1: 12, size_line2: 9 }, quiet);
+  if (two.sizeLine1 !== 12 || two.sizeLine2 !== 9) problems.push(`flag-off changed the sizes to ${two.sizeLine1}/${two.sizeLine2}`);
+  if (quiet.length) problems.push(`flag-off produced ${JSON.stringify(quiet)}`);
+  // And the retired key never leaves again.
+  if ("size_auto" in core.toPython(two)) problems.push("toPython still emits size_auto");
+  if (problems.length) {
+    failures++;
+    console.log("FAIL  retired size      " + problems.join("; "));
+  } else {
+    console.log("PASS  retired size      one-size configs keep both lines equal, with a note");
+  }
+}
+
 /* ---- 3MF packaging: colours must reach the slicer palette ---------------- */
 {
   const model = core.buildModel({}, font, { emojiFont });

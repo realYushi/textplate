@@ -79,12 +79,12 @@ class TextplateCliTest(unittest.TestCase):
         """
         from textplate.model import Config, build, min_feature
 
-        thin = build(Config(text="Yushi", size_auto=False, size_line1=1.2, size_line2=1.2))
+        thin = build(Config(text="Yushi", size_line1=1.2, size_line2=1.2))
         self.assertLess(min_feature(thin.relief_2d), 0.45)
         self.assertTrue(any("0.4 mm nozzle" in w for w in thin.warnings), thin.warnings)
 
         # 2.5 lines: printable, and both sides must agree that it is.
-        ok = build(Config(text="Yushi", size_auto=False, size_line1=4.0, size_line2=4.0))
+        ok = build(Config(text="Yushi", size_line1=4.0, size_line2=4.0))
         self.assertGreater(min_feature(ok.relief_2d), 0.45)
         self.assertEqual([w for w in ok.warnings if "nozzle" in w], [])
 

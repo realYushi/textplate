@@ -174,6 +174,11 @@ function migrateCfg(saved, out) {
   // The retired mode is folded on the SAVED object too: merging in the defaults
   // first would hide it, since `mode` is always present afterwards.
   if (saved && saved.mode === "floating") out.mode = "raised";
+  // Same reason for the retired size flag: `mergeCfg` copies `sizeLine1` from a
+  // saved config but leaves `sizeLine2` at its default, so a design that asked
+  // for one size would come back with two different ones.
+  if (saved && saved.sizeAuto) out.sizeLine2 = out.sizeLine1;
+  delete out.sizeAuto;
   return out;
 }
 
@@ -990,8 +995,6 @@ function updateLegend() {
 
 /** Rows that the current mode makes meaningless are dimmed, not silently ignored. */
 function syncDependentRows() {
-  const auto = cfg.sizeAuto;
-  $("size2row")?.classList.toggle("off", auto);
   const mOn = !!cfg.magnet;
   ["magnetDiameter", "magnetDepth", "magnetSpacing", "magnetCount"].forEach((id) => {
     $(id)?.closest(".row")?.classList.toggle("off", !mOn);
@@ -1251,7 +1254,6 @@ const initUI = () => {
   $("sizeLine1").addEventListener("input", clearTargetOnManualSize);
   $("sizeLine2").addEventListener("input", clearTargetOnManualSize);
   bindRange("sizeLine2", "sizeLine2", (v) => v.toFixed(2) + " mm");
-  bindCheck("sizeAuto", "sizeAuto");
   bindRange("lineGap", "lineGap", (v) => v.toFixed(1) + " mm");
   bindRange("letterSpacing", "letterSpacing", (v) => v.toFixed(2) + " mm");
   bindRange("curveDeg", "curveDeg", (v) => v.toFixed(0) + "°");
@@ -1354,7 +1356,6 @@ const initUI = () => {
 
   updateModeHint();
   $("mode").addEventListener("click", updateModeHint);
-  $("sizeAuto").addEventListener("change", syncDependentRows);
   syncDependentRows();
   updateLegend();
 };
@@ -1473,6 +1474,10 @@ async function doBuild() {
         : "";
     }
   }
+    // The bar hides its report on a phone to buy the canvas pixels (see the
+    // 720 px rule). An error must survive that, so the class is cleared for a
+    // normal build and set for a failure.
+    $("stat").classList.remove("err");
     $("stat").innerHTML =
       `${model.info.parts.length} part${model.info.parts.length > 1 ? "s" : ""}`
       + `<i>·</i><span class="tris">${(tris / 1000).toFixed(1)}k tris</span>`
@@ -1480,6 +1485,9 @@ async function doBuild() {
     if (emptyModel) {
       $("stat").innerHTML = `<span class="placeholder">No text yet — type something to build a keychain</span>`;
     }
+    // Phone bars hide the build report to buy the canvas pixels (the 720 px
+    // rule); this class is what keeps the two lines that are not reports.
+    $("stat").classList.toggle("ph", emptyModel);
     // The bar can say "no text yet" while the canvas shows a finished-looking
     // keychain, because the placeholder really is built. Fading it is what makes
     // the two agree: the shape is still there to aim at, but it reads as a ghost
@@ -1512,6 +1520,7 @@ async function doBuild() {
     dirty = true;
   } catch (err) {
     console.error(err);
+    $("stat").classList.add("err");
     $("stat").textContent = "⚠️ " + err.message;
   } finally {
     building = false;
@@ -1540,6 +1549,16 @@ cv.addEventListener("pointerdown", (e) => {
     reveal();
     return;
   }
+  // Touch: a second finger turns the gesture into pan + pinch. Tracked here so
+  // the first finger's orbit can be cancelled before it moves anything.
+  if (e.pointerType === "touch") {
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touchPts.size === 2) {
+      beginPinch();
+      reveal();
+      return;
+    }
+  }
   // Right button (2) or middle (1) pans. Left (0) orbits — the behaviour people
   // already have in their fingers.
   panning = e.button === 2 || e.button === 1;
@@ -1551,17 +1570,29 @@ cv.addEventListener("pointerdown", (e) => {
   reveal();
 });
 cv.addEventListener("pointerup", (e) => {
+  if (e.pointerType === "touch") {
+    touchPts.delete(e.pointerId);
+    // Lifting one finger ends the pinch. The finger still down does NOT start
+    // orbiting: the model would jump by however far that finger travelled
+    // during the pinch, which reads as a glitch rather than a gesture.
+    if (pinch && touchPts.size < 2) { pinch = null; dragging = false; cv.classList.remove("drag"); }
+  }
   if (sizeDragging) { endSizeDrag(e); dragging = false; panning = false; return; }
   dragging = false; panning = false;
   cv.classList.remove("drag", "pan");
   try { cv.releasePointerCapture(e.pointerId); } catch { /* already released */ }
   sharpeningTimer = setTimeout(() => { if (quality !== 1) { quality = 1; dirty = true; } }, 90);
 });
-cv.addEventListener("pointercancel", () => {
+cv.addEventListener("pointercancel", (e) => {
+  if (e && e.pointerType === "touch") { touchPts.delete(e.pointerId); pinch = null; }
   if (sizeDragging) { endSizeDrag({ pointerId: -1 }); }
   dragging = false; panning = false; cv.classList.remove("drag", "pan", "pinch");
 });
 cv.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch" && touchPts.has(e.pointerId)) {
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touchPts.size >= 2) { movePinch(); return; }
+  }
   if (sizeDragging) { moveSizeDrag(e); return; }
   if (!dragging && !panning) {
     // hover feedback on the grips, so they are discoverable before a click
@@ -1612,10 +1643,42 @@ cv.addEventListener("wheel", (e) => {
   noteMovement();
 }, { passive: false });
 
-// pinch zoom on trackpads / touch
-const touches = new Map();
-cv.addEventListener("pointerdown", (e) => touches.set(e.pointerId, e));
-cv.addEventListener("pointerup", (e) => touches.delete(e.pointerId));
+// pinch zoom and two-finger pan on touch. Trackpads get the same thing as a
+// wheel gesture, but a finger has no wheel: without this the only way to zoom
+// on a phone is nothing at all, and panning needs a right button.
+const touchPts = new Map();
+let pinch = null;   // { dist, cx, cy } from the previous frame of the gesture
+
+function pinchState() {
+  const [a, b] = [...touchPts.values()];
+  return {
+    dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    cx: (a.x + b.x) / 2,
+    cy: (a.y + b.y) / 2,
+  };
+}
+
+function beginPinch() {
+  // Cancel whatever the first finger had already started; the two-finger
+  // gesture owns the camera from here.
+  dragging = false; panning = false;
+  cv.classList.remove("drag", "pan");
+  pinch = pinchState();
+  workEma = 8;
+}
+
+function movePinch() {
+  const now = pinchState();
+  if (!pinch) { pinch = now; return; }
+  // Zoom by the ratio of finger separation, pan by the midpoint travel. Both at
+  // once, because a pinch almost always drifts: doing only the zoom makes the
+  // model slide out from under the fingers doing it.
+  zoom = Math.max(0.3, Math.min(6, zoom * (now.dist / pinch.dist)));
+  panX += (now.cx - pinch.cx) / Math.max(1, cv.clientWidth);
+  panY -= (now.cy - pinch.cy) / Math.max(1, cv.clientHeight);
+  pinch = now;
+  noteMovement();
+}
 
 /**
  * Open the inline editor for one dimension, positioned over its chip.
@@ -2461,6 +2524,7 @@ function loadCfg(file) {
     if (notes.length) console.info("config import:", notes);
     location.reload();
   }).catch((err) => {
+    $("stat").classList.add("err");
     $("stat").textContent = "⚠️ " + err.message;
   }).finally(() => { sel.value = ""; });
 }
@@ -2477,6 +2541,7 @@ const slug = (s) =>
     await doBuild();
   } catch (err) {
     console.error(err);
+    $("stat").classList.add("err");
     $("stat").textContent = "⚠️ " + err.message;
   }
   requestAnimationFrame(frame);

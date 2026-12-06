@@ -90,6 +90,23 @@ def _migrate_mode(out: dict, notes: list[str]) -> None:
         notes.append("mode 'floating' was removed — using 'raised'")
 
 
+def _migrate_size_auto(out: dict, notes: list[str]) -> None:
+    """Drop the retired `size_auto` flag, keeping the design it described.
+
+    The flag meant "one size for every line". Now that it is gone, the two
+    sliders are always both read, so a config that asked for one size would
+    quietly grow its second line from `size_line1` to the stored
+    `size_line2` — a different keychain, with no error to notice.
+    Copying the first line's size into the second keeps the shape exactly as
+    the author saw it.
+    """
+    if "size_auto" not in out:
+        return
+    if out.pop("size_auto"):
+        out["size_line2"] = out.get("size_line1", Config.size_line1)
+        notes.append("size_auto was removed — both lines use size_line1")
+
+
 def from_web(data: dict, notes: list[str] | None = None) -> Config:
     """Read a config the web app wrote, folding it onto `Config`.
 
@@ -108,6 +125,12 @@ def from_web(data: dict, notes: list[str] | None = None) -> Config:
             notes.append(f"{key} has no CLI field" + (f" ({hint})" if hint else ""))
             continue
         name = snake(key)
+        # `size_auto` is no longer a field, so the `known` filter below would
+        # drop it before the migration could read it. Let it through to be
+        # folded into `size_line2` instead of silently changing the design.
+        if name == "size_auto":
+            out[name] = value
+            continue
         if name not in known:
             notes.append(f"ignored unknown key {key!r}")
             continue
@@ -132,6 +155,7 @@ def from_web(data: dict, notes: list[str] | None = None) -> Config:
     if isinstance(out.get("icons"), dict):
         out["icons"] = dict(out["icons"])
     _migrate_mode(out, notes)
+    _migrate_size_auto(out, notes)
     return Config(**out)
 
 
@@ -168,7 +192,12 @@ def load_data(data: dict, notes: list[str] | None = None) -> Config:
     if looks_like_web(data):
         return from_web(data, notes)
     known = {f.name for f in fields(Config)}
+    notes = notes if notes is not None else []
+    # Migrate BEFORE filtering to fields: a retired key such as `size_auto` is no
+    # longer a field, so filtering first would drop it and the migration would
+    # have nothing to read — which is how case 1 slipped through a test.
     folded = _fold_legacy_icon(data)
+    _migrate_mode(folded, notes)
+    _migrate_size_auto(folded, notes)
     out = {k: v for k, v in folded.items() if k in known}
-    _migrate_mode(out, notes if notes is not None else [])
     return Config(**out)

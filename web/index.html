@@ -457,6 +457,18 @@
     white-space: nowrap;   /* never wrap into the legend */
   }
   .hint.gone { opacity: 0; }
+  /* A touch screen has no right button and no wheel, so the mouse wording is a
+     lie told to a thumb. `.for-touch` is the only one shown where the primary
+     input is coarse; both are in the DOM so neither is a second source of
+     truth about the gestures the code implements. */
+  .hint .for-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint .for-mouse { display: none; }
+    .hint .for-touch { display: inline; }
+    /* The hint is the only place the gestures are written down, so it has to
+       survive on a phone — but one short line, not a paragraph. */
+    .hint { font-size: 11px; padding: 4px 10px; bottom: 9px; }
+  }
   .warnbox {
     position: absolute; left: 14px; top: 14px; max-width: 340px;
     background: var(--warnbg); border: 1px solid var(--warnline); color: var(--warnfg);
@@ -478,22 +490,42 @@
   /* Narrow: the hint and the legend would collide, and the status text has no
      room for its middle segment. Drop both, keep the numbers. */
   @media (max-width: 1180px) {
+    /* Hidden only where it would collide with the legend. A coarse pointer keeps
+       it regardless of width: that is the case with no other way to learn the
+       gestures. */
     .hint { display: none; }
     /* Drop the triangle count; the separators keep their own spacing, so the
        remaining segments stay readable instead of running together. */
     .stat .tris, .stat i:nth-of-type(2) { display: none; }
   }
+  @media (max-width: 1180px) and (hover: none) and (pointer: coarse) {
+    .hint { display: block; }
+  }
   @media (max-width: 880px) {
-    .app { grid-template-columns: 1fr; grid-template-rows: 46vh 54vh; }
-    .side { border-right: 0; border-bottom: 1px solid var(--line); }
+    /* The model is the thing you are making, so on a phone it gets the top of
+       the screen and the larger share of it. Panel-first left the canvas 338 px
+       of 844 — the piece rendered correctly but read as a thumbnail, and the
+       dimension chips crowded it. Rows are explicit because `order` alone
+       cannot change grid track sizes. */
+    .app { grid-template-columns: 1fr; grid-template-rows: 58vh 42vh; }
+    .side { order: 2; border-right: 0; border-top: 1px solid var(--line); }
+    .stage { order: 1; min-height: 0; }
   }
   @media (max-width: 720px) {
     .legend { display: none; }
-    /* The stat now leads the bar on its own; at this width it takes the full
-       first row and the export sits under it, right-aligned. */
-    .bar { flex-wrap: wrap; row-gap: 7px; min-height: 0; }
-    .titleblock { flex: 1 0 100%; }
-    .stat { min-width: 0; }
+    /* The stat is a build report — triangle count and milliseconds. On a phone
+       it costs a whole wrapped row of a 390 px bar, and the canvas below pays
+       for it in pixels. The buttons are what hands are here for, so the report
+       goes. An ERROR is not a report, though: hiding that would leave a broken
+       build with no explanation anywhere on screen, so `.err` brings the line
+       back and it is allowed to wrap. */
+    .bar { flex-wrap: wrap; row-gap: 6px; min-height: 0; padding: 7px 10px; }
+    .titleblock { flex: 1 0 100%; order: 3; }
+    .stat { display: none; }
+    /* Not a report, so it survives: a failure has nothing else on screen to
+       explain it, and `.ph` is the "no text yet" line that tells a first-time
+       visitor what to type. */
+    .stat.err, .stat.ph { display: block; }
     /* The primary action lands alone on the second row, so push it to the same
        edge it sits on at every other width rather than leaving it stranded at
        the left under the status text. */
@@ -605,7 +637,6 @@
         <label class="row"><span>Size <em id="sizeLine1v"></em></span>
           <input type="range" id="sizeLine1" min="3" max="26" step="0.25" value="8">
         </label>
-        <label class="chk" id="sizeAutowrap" data-adv><input type="checkbox" id="sizeAuto" checked> Auto-size every line</label>
         <label class="row" id="size2row" data-adv><span>Size, line 2+ <em id="sizeLine2v"></em></span>
           <input type="range" id="sizeLine2" min="3" max="26" step="0.25" value="6">
         </label>
@@ -801,7 +832,14 @@
       </form>
       <div class="warnbox" id="warnbox"></div>
       <div class="legend" id="legend"></div>
-      <div class="hint" id="hint">drag to rotate · right-drag to pan · scroll to zoom · double-click to reset</div>
+      <!-- Two wordings, one visible at a time: a phone has no right button and no
+           scroll wheel, so telling a thumb to right-drag is worse than saying
+           nothing. CSS picks by input capability, not width — a small laptop
+           window still has both. -->
+      <div class="hint" id="hint">
+        <span class="for-mouse">drag to rotate · right-drag to pan · scroll to zoom · double-click to reset</span>
+        <span class="for-touch">one finger to rotate · two to pan and zoom</span>
+      </div>
     </div>
   </main>
 </div>

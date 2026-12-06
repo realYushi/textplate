@@ -917,12 +917,36 @@ export function migrateMode(cfg, notes = []) {
   return { ...cfg, mode: "raised" };
 }
 
+/**
+ * Fold the retired `sizeAuto` flag: "one size for every line".
+ *
+ * Both sliders are always read now, so a design saved with the flag on would
+ * silently grow its second line to the stored `sizeLine2`. Copying the first
+ * line's size across keeps the shape the author was looking at.
+ *
+ * Takes the RAW object, before unknown keys are filtered out — otherwise the
+ * flag would already be gone and there would be nothing to migrate.
+ */
+export function migrateSizeAuto(raw, out, notes = []) {
+  if (!raw || typeof raw !== "object") return out;
+  // The key arrives in either spelling — a CLI file says `size_auto` — so look
+  // it up rather than assuming camelCase.
+  const key = "sizeAuto" in raw ? "sizeAuto" : ("size_auto" in raw ? "size_auto" : null);
+  if (!key) return out;
+  if (raw[key]) {
+    out.sizeLine2 = out.sizeLine1;
+    notes.push("size_auto was removed — both lines use sizeLine1");
+  }
+  return out;
+}
+
 export function fromPython(data, notes = []) {
   if (!data || typeof data !== "object") throw new Error("config must be a JSON object");
   const out = { ...DEFAULTS };
   const src = {};
   for (const [k, v] of Object.entries(data)) {
     const name = camel(k);
+    if (name === "sizeAuto") continue; // retired; folded from `data` below
     if (!(name in DEFAULTS)) {
       if (!PY_ONLY.includes(name)) notes.push(`ignored unknown key ${k}`);
       continue;
@@ -947,6 +971,7 @@ export function fromPython(data, notes = []) {
   // Old CLI files carry one `icon` + `icon_side`; fold them like a saved config.
   const folded = foldLegacyIcon(src);
   if (folded && folded.icons) out.icons = cleanIcons(folded.icons);
+  migrateSizeAuto(data, out, notes);
   return migrateMode(out, notes);
 }
 
@@ -985,7 +1010,6 @@ export const DEFAULTS = {
   font: "DynaPuff",
   sizeLine1: 8,
   sizeLine2: 6,
-  sizeAuto: false,
   letterSpacing: 0,
   lineGap: 1.0,
   uppercase: false,
@@ -1126,7 +1150,7 @@ function buildOnce(cfg, font, opts = {}) {
     }
   }
 
-  const sizes = c.sizeAuto ? [c.sizeLine1] : [c.sizeLine1, c.sizeLine2];
+  const sizes = [c.sizeLine1, c.sizeLine2];
   // The union inside shapeText is the first big cost; let it run on simplified
   // rings. Export keeps the raw outlines for the raised text and only the plate
   // (an envelope of the text, grown 4.6 mm) is derived from the simpler shape.

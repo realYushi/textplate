@@ -35,9 +35,8 @@ class Config:
     # ---- text -----------------------------------------------------------
     text: str = "Happy Birthday\nMy Sweetheart"
     font: str = "Arial Black"
-    size_line1: float = 7.5  # used for every line when size_auto
-    size_line2: float = 9.0  # only used when size_auto is False
-    size_auto: bool = True
+    size_line1: float = 7.5
+    size_line2: float = 7.5  # every line after the first
     letter_spacing: float = 0.0
     line_gap: float = 0.8
     uppercase: bool = False
@@ -254,7 +253,7 @@ def build(cfg: Config) -> Build:
     if not text.strip():
         raise ValueError("text is empty")
 
-    size = cfg.size_line1 if cfg.size_auto else [cfg.size_line1, cfg.size_line2]
+    size = [cfg.size_line1, cfg.size_line2]
     shaped = shape_text(
         text,
         font=cfg.font,
