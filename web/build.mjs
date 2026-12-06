@@ -2,7 +2,7 @@
 /**
  * Bundle the app into a self-contained HTML file that opens from disk.
  * esbuild resolves the JavaScript modules. This script embeds the resulting
- * browser script, the stylesheet, the vendored libraries and the fonts.
+ * browser script, stylesheet, vendored libraries, fonts and logo.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -63,10 +63,13 @@ const { outputFiles: [script] } = await build({
 const html = read("index.html");
 const stylesheetTag = '<link rel="stylesheet" href="styles.css">';
 const appTag = '<script type="module" src="app.js"></script>';
-for (const tag of [stylesheetTag, appTag]) {
-  if (!html.includes(tag)) throw new Error(`Missing build entry in index.html: ${tag}`);
+const logoSrc = 'src="logo.png"';
+for (const entry of [stylesheetTag, appTag, logoSrc]) {
+  if (!html.includes(entry)) throw new Error(`Missing build entry in index.html: ${entry}`);
 }
+const logo = fs.readFileSync(path.join(here, "logo.png")).toString("base64");
 const out = html
+  .replace(logoSrc, `src="data:image/png;base64,${logo}"`)
   .replace(stylesheetTag, () => `<style>\n${read("styles.css")}</style>`)
   .replace(/<script src="(libs\/[^"\n]+)"><\/script>/g,
     (_tag, file) => `<script>/* ${file} */\n${read(file)}\n</script>`)

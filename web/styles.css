@@ -83,12 +83,9 @@
     display: flex; align-items: center; gap: 9px;
     padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
   }
-  .brand b { font-size: 14.5px; letter-spacing: .2px; }
-  /* No tagline. The mode segment and the theme button leave this row ~97 px,
-     and "offline keychain maker" needs ~110: the sentence only ever appeared
-     as "textplate · offli…". The words live on the wordmark's title and in the
-     page title instead of being clipped here. */
-  .brand > div:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wordmark { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; }
+  .wordmark img { flex: none; }
+  .wordmark b { font-size: 14.5px; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button.theme {
     display: grid; place-items: center; flex: none;
     width: 28px; height: 28px; padding: 0; border-radius: 8px;
@@ -98,10 +95,6 @@
   button.theme:hover { color: var(--fg); border-color: var(--line2); background: var(--panel3); }
   button.theme svg { width: 15px; height: 15px; display: block; }
   button.theme svg path, button.theme svg circle { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-  .dot {
-    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
-    box-shadow: 0 0 10px var(--accent); flex: none;
-  }
   .tabs { display: flex; gap: 2px; padding: 7px 9px 0; border-bottom: 1px solid var(--line); }
   .tabs button {
     flex: 1; background: transparent; border: 0; border-bottom: 2px solid transparent;
@@ -130,21 +123,11 @@
   .modeseg button:hover { color: var(--fg); }
   .modeseg button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 
-  /* The panel can be dragged down to 240 px, where the wordmark was the thing
-     that gave way — it is the only flexible item in the brand row, so it
-     collapsed to "t…". Below 340 px the row wraps instead: the name gets its
-     own line, the segment and the theme button share the next one. Costs about
-     20 px of height and loses nothing; truncating the name to one letter was
-     worse than either. A container query, not a media query: the trigger is the
-     PANEL's width, which the window width says nothing about. Placed after the
-     rules it overrides, because it carries the same specificity and source
-     order is what decides. */
+  /* Give the wordmark its own line when the panel is narrow. */
   .side { container-type: inline-size; container-name: panel; }
   @container panel (max-width: 340px) {
-    .dot { display: none; }
     .brand { flex-wrap: wrap; row-gap: 8px; padding-left: 12px; padding-right: 10px; }
-    /* Full-width first line, so the segment and theme drop below it. */
-    .brand > div:first-of-type { flex: 1 0 100%; }
+    .wordmark { flex: 1 0 100%; }
     .modeseg { margin-left: 0; }
     button.theme { margin-left: auto; }
   }
