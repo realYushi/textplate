@@ -432,13 +432,37 @@ function touch(instant = true) {
   scheduleBuild(interacting);
 }
 
+/**
+ * Paint the filled portion of a range input.
+ *
+ * CSS cannot read an input's `value`, so the fraction is handed over as a
+ * custom property and the track gradient in the sheet does the drawing. Every
+ * path that writes a slider's value has to call this, which is why writing a
+ * value goes through `setRange` below rather than assigning `.value`.
+ */
+const paintRange = (el) => {
+  if (!el || el.type !== "range") return;
+  const lo = Number(el.min || 0), hi = Number(el.max || 100);
+  const v = Number(el.value);
+  const f = hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : 0;
+  el.style.setProperty("--p", (f * 100).toFixed(2) + "%");
+};
+
+/** Write a slider's value AND repaint its fill, so the two cannot drift. */
+const setRange = (el, value) => {
+  if (!el) return;
+  el.value = value;
+  paintRange(el);
+};
+
 const bindRange = (id, key, fmt = (v) => v.toFixed(2), scale = 1) => {
   const el = $(id), out = $(id + "v");
   if (out) out.textContent = fmt(cfg[key] * scale);
-  el.value = cfg[key];
+  setRange(el, cfg[key]);
   el.addEventListener("input", () => {
     cfg[key] = parseFloat(el.value);
     if (out) out.textContent = fmt(cfg[key] * scale);
+    paintRange(el);
     interacting = true;
     scheduleBuild(true);
     noteMovement();
@@ -739,7 +763,8 @@ function syncIconSlots() {
     // build buttons, which is how the 40 tiles were a problem before.
     box.tabIndex = side === iconAim ? 0 : -1;
     box.setAttribute("role", "button");
-    box.setAttribute("aria-label", `${side} icon${glyph ? `: ${glyph}` : " (empty)"}`);
+    box.setAttribute("aria-label", `${side} icon${glyph ? `: ${glyph}` : " (empty)"}`
+      + (glyph ? ", press Delete to remove" : ""));
     box.classList.toggle("on", !!glyph);
     box.classList.toggle("aim", side === iconAim);
     box.setAttribute("aria-pressed", side === iconAim ? "true" : "false");
@@ -771,6 +796,15 @@ function syncIconSlots() {
     box.onmousedown = () => { box.focus(); };
     box.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aim(); }
+      // Delete clears the aimed side. Without it the × in the corner was the
+      // only way to remove an icon and it is deliberately out of the tab order
+      // (four extra stops to cross), which left a keyboard-only user able to
+      // set an icon but never take it off again.
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        if (!glyph) return;
+        e.preventDefault();
+        setSlot(side, "");
+      }
       else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         const step = e.key === "ArrowRight" ? 1 : -1;
@@ -926,7 +960,12 @@ function setTarget(axis, mm) {
 function updateLegend() {
   const wrap = $("legend");
   if (!wrap) return;
-  if (!parts3d.length) { wrap.innerHTML = ""; return; }
+  // An empty text field builds a PLACEHOLDER model, so the parts still exist
+  // and the legend used to keep advertising filaments for something the bar
+  // simultaneously called "no text yet". Hide the whole chip when there is
+  // nothing to describe: the plate behind it is empty.
+  if (!parts3d.length || emptyModel) { wrap.style.display = "none"; wrap.innerHTML = ""; return; }
+  wrap.style.display = "";
   // Group by colour rather than by part: in engraved mode the plate is split
   // into base + rim, and both are the same filament. One legend entry per
   // filament — the same rule the 3MF use for its extruder slots.
@@ -1430,7 +1469,7 @@ async function doBuild() {
       // Keep the thumb honest too. Leaving it at the unscaled input is how a
       // control ends up pointing at a value the model does not have.
       const slider = $("sizeLine1");
-      if (scaled && document.activeElement !== slider) slider.value = String(eff);
+      if (scaled && document.activeElement !== slider) setRange(slider, String(eff));
       out.title = scaled
         ? `type is ${cfg.sizeLine1.toFixed(2)} mm x ${model.info.objScale} object scale`
         : "";
@@ -1443,6 +1482,11 @@ async function doBuild() {
     if (emptyModel) {
       $("stat").innerHTML = `<span class="placeholder">No text yet — type something to build a keychain</span>`;
     }
+    // The bar can say "no text yet" while the canvas shows a finished-looking
+    // keychain, because the placeholder really is built. Fading it is what makes
+    // the two agree: the shape is still there to aim at, but it reads as a ghost
+    // of a design rather than as the user's piece.
+    document.querySelector(".viewwrap")?.classList.toggle("empty", emptyModel);
     // Export needs something to export. Disabling the buttons says so up front;
     // a button that looks live and silently does nothing reads as broken.
     for (const id of ["btn3mf", "btnStl", "btnObj"]) {
@@ -2349,6 +2393,7 @@ function download(kind) {
   const btn = $(EXPORT_BTN[kind]);
   const label = btn.textContent;
   btn.disabled = true;
+  btn.classList.add("busy");
   // Say what is happening, not just that something is. The 3MF is a zip of the
   // whole model and takes long enough to notice on a big design.
   btn.textContent = kind === "3mf" ? "Generating…" : "…";
@@ -2363,6 +2408,7 @@ function download(kind) {
       }
     } finally {
       btn.disabled = false;
+      btn.classList.remove("busy");
       btn.textContent = label;
     }
   }, 16);

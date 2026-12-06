@@ -79,6 +79,10 @@
     padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
   }
   .brand b { font-size: 14.5px; letter-spacing: .2px; }
+  /* No tagline. The mode segment and the theme button leave this row ~97 px,
+     and "offline keychain maker" needs ~110: the sentence only ever appeared
+     as "keygen · offli…". The words live on the wordmark's title and in the
+     page title instead of being clipped here. */
   .brand > div:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button.theme {
     display: grid; place-items: center; flex: none;
@@ -89,7 +93,6 @@
   button.theme:hover { color: var(--fg); border-color: var(--line2); background: var(--panel3); }
   button.theme svg { width: 15px; height: 15px; display: block; }
   button.theme svg path, button.theme svg circle { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-  .brand span { color: var(--dim2); font-size: 11px; }
   .dot {
     width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
     box-shadow: 0 0 10px var(--accent); flex: none;
@@ -121,7 +124,6 @@
   }
   .modeseg button:hover { color: var(--fg); }
   .modeseg button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-  body.adv .brand div:first-of-type span { display: none; }
 
   /* ---------------------------------------------------------- icon picker
    * A grid of baked outlines. Not a CSS emoji grid: the bundled Noto Emoji is
@@ -170,7 +172,12 @@
    * the grid at it; the × empties the side. That is why this is a row of boxes
    * rather than a single field plus a position dropdown — the four positions
    * are four independent answers, not one answer placed four ways. */
-  .iconslots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 8px; }
+  /* Same cap as the tile grid below it. Without it the four side boxes took
+     the full width of a narrow panel (176 px square each at 760 px wide) and
+     floated as four giant empty cards over a grid that had correctly stopped
+     at 406: the two rows are one control and have to share one measure. */
+  .iconslots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+    max-width: 406px; margin: 0 0 8px; }
   .iconslot {
     position: relative;
     display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -273,7 +280,48 @@
   }
   .fontlist button:hover, .fontlist button.focus { background: var(--panel3); }
   .fontlist button[aria-selected="true"] { background: var(--iconon); color: var(--accent); }
-  input[type=range] { width: 100%; accent-color: var(--accent); height: 18px; cursor: pointer; }
+  /* ------------------------------------------------------------- sliders
+   * The value used to live only in the number to the right, because a native
+   * range draws an unfilled track: at a glance every slider looked like it was
+   * at zero. The filled portion is painted here from a `--p` custom property
+   * that app.js keeps in step with the input's value (CSS cannot read `value`
+   * itself), so the thumb and the fill agree by construction.
+   *
+   * A 4 px track with a 14 px thumb also puts the thumb's centre on the value,
+   * which is what makes "is this exactly 8.00?" readable without the label. */
+  input[type=range] {
+    --p: 0%;
+    width: 100%; height: 18px; margin: 0; cursor: pointer;
+    appearance: none; -webkit-appearance: none; background: transparent;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right,
+      var(--accent) 0 var(--p), var(--thumb) var(--p) 100%);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 14px; height: 14px; border-radius: 50%; margin-top: -5px;
+    background: var(--panel); border: 2px solid var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+    transition: transform .1s, border-color .12s;
+  }
+  input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.12); }
+  input[type=range]:active::-webkit-slider-thumb { transform: scale(1.24); }
+  input[type=range]::-moz-range-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right,
+      var(--accent) 0 var(--p), var(--thumb) var(--p) 100%);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--panel); border: 2px solid var(--accent);
+  }
+  input[type=range]:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px;
+  }
+  /* A dimmed row keeps its slider visible but stops inviting a drag. */
+  .off input[type=range]::-webkit-slider-thumb { border-color: var(--dim2); }
   input[type=color] {
     width: 100%; height: 32px; padding: 0; border: 1px solid var(--line2);
     border-radius: 8px; background: none; cursor: pointer;
@@ -364,9 +412,20 @@
      the moment the user is watching it. */
   button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentfg); min-width: 118px; }
   button.btn.primary:hover { filter: brightness(1.07); }
-  button.btn:disabled { opacity: .55; cursor: progress; }
+  /* Two different kinds of disabled. "Nothing to export" is a plain refusal
+     and has to look like one; "generating" is real work in progress, which is
+     the only state that earns a progress cursor. They used to share one rule,
+     so an empty text field showed a progress cursor over a button that was
+     never going to make progress. */
+  button.btn:disabled { opacity: .5; cursor: not-allowed; }
+  button.btn.busy { cursor: progress; }
 
   .viewwrap { flex: 1; min-height: 0; position: relative; }
+  /* The placeholder model, faded. Not `opacity: 0`: the canvas still has to be
+     draggable and the fade is the only thing saying "this is not your piece".
+     The dimension overlay fades with it, because the numbers printed on it
+     describe the placeholder's size, not anything the user asked for. */
+  .viewwrap.empty canvas { opacity: .42; transition: opacity .18s; }
   /* Inline dimension editor: floats over the canvas at the chip it edits. */
   .dims {
     position: absolute; display: flex; align-items: center; gap: 4px;
@@ -488,7 +547,7 @@
   <aside class="side">
     <div class="brand">
       <span class="dot"></span>
-      <div><b>keygen</b> <span>· offline keychain maker</span></div>
+      <div title="keygen — offline keychain maker"><b>keygen</b></div>
       <div class="modeseg" id="uimode" role="group" aria-label="Interface detail">
         <button data-v="simple" class="on">Simple</button>
         <button data-v="adv">Advanced</button>
