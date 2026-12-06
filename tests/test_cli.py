@@ -8,6 +8,11 @@ silently:
   still said success.
 * A config a human can fix comes back as one line and a non-zero exit, not a
   traceback.
+* `inspect <file>.3mf` reports the same part the slicer imports. The first
+  reader mapped a 3MF transform as 3 rows of 4 instead of 4 rows of 3, which
+  turned the identity matrix into one that sends every point to (x, x, x) —
+  still watertight, still parseable, and a 58 mm cube for a flat keychain.
+* A broken object inside the archive is named, not just counted.
 
 Run with `python -m unittest discover tests` (~2 s, builds once).
 """
@@ -56,6 +61,51 @@ class KeygenCliTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertNotIn("Traceback", res.stderr)
         self.assertIn("nope.txt", res.stderr)
+
+    def test_inspect_3mf_matches_the_stl_of_the_same_design(self):
+        stl = run("inspect", os.path.join(self.tmp, "k.stl"))
+        tmf = run("inspect", os.path.join(self.tmp, "k.3mf"))
+        self.assertEqual(stl.returncode, 0, stl.stdout)
+        self.assertEqual(tmf.returncode, 0, tmf.stdout)
+        self.assertEqual(self._bbox(stl.stdout), self._bbox(tmf.stdout))
+        self.assertIn("watertight: yes", tmf.stdout)
+
+    def test_inspect_rejects_a_file_that_is_not_a_3mf(self):
+        bad = os.path.join(self.tmp, "bad.3mf")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("not a zip")
+        res = run("inspect", bad)
+        self.assertEqual(res.returncode, 2)
+        self.assertNotIn("Traceback", res.stderr + res.stdout)
+
+    def test_inspect_names_the_object_that_is_not_watertight(self):
+        # Which part holds the triangles depends on the writer (the CLI puts
+        # every object in `3D/3dmodel.model`, a slicer splits them into
+        # `3D/Objects/`), so filter on the content, not on the path.
+        import zipfile
+
+        broken = os.path.join(self.tmp, "broken.3mf")
+        with zipfile.ZipFile(os.path.join(self.tmp, "k.3mf")) as src, \
+                zipfile.ZipFile(broken, "w") as out:
+            for name in src.namelist():
+                data = src.read(name)
+                if name.endswith(".model") and b"<triangle " in data:
+                    xml = data.decode("utf-8")
+                    start = xml.index("<triangle ")
+                    stop = xml.index("/>", start) + 2
+                    data = (xml[:start] + xml[stop:]).encode("utf-8")
+                out.writestr(name, data)
+        res = run("inspect", broken)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("not watertight: ", res.stdout)
+        self.assertIn("watertight: no", res.stdout)
+
+    @staticmethod
+    def _bbox(out: str) -> str:
+        for line in out.splitlines():
+            if line.strip().startswith("bbox"):
+                return line.strip()
+        raise AssertionError(f"no bbox in output:\n{out}")
 
 
 if __name__ == "__main__":

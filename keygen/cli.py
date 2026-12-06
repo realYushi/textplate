@@ -12,6 +12,8 @@ import dataclasses
 import json
 import os
 import sys
+import xml.etree.ElementTree as ET
+import zipfile
 from typing import Any
 
 from . import __version__
@@ -228,6 +230,23 @@ def _inspect(path: str) -> int:
     if not os.path.exists(path):
         print(f"no such file: {path}")
         return 2
+    if path.lower().endswith(".3mf"):
+        try:
+            parts = _read_3mf(path)
+        except (zipfile.BadZipFile, KeyError, ET.ParseError, ValueError) as exc:
+            print(f"cannot read {os.path.basename(path)}: {exc}")
+            return 2
+        if not parts:
+            print(f"no meshes in {os.path.basename(path)}")
+            return 2
+        # One mesh for the whole print, but keep the parts so `_report` can
+        # check each shape on its own.
+        verts, tris, off = [], [], 0
+        for _, m in parts:
+            verts.append(m.verts)
+            tris.append(m.tris + off)
+            off += len(m.verts)
+        return _report(path, geom.Mesh(np.vstack(verts), np.vstack(tris)), parts)
     if path.lower().endswith(".stl"):
         with open(path, "rb") as f:
             f.seek(80)
@@ -240,15 +259,122 @@ def _inspect(path: str) -> int:
         key = np.round(tris.reshape(-1, 3), 4)
         uniq, inv = np.unique(key, axis=0, return_inverse=True)
         mesh = geom.Mesh(uniq, inv.reshape(-1, 3))
-        ok, stats = geom.check_watertight(mesh)
-        lo, hi = tris.reshape(-1, 3).min(0), tris.reshape(-1, 3).max(0)
-        print(f"{os.path.basename(path)}: {n} triangles")
-        print(f"  bbox  {hi[0]-lo[0]:.2f} × {hi[1]-lo[1]:.2f} × {hi[2]-lo[2]:.2f} mm")
-        print(f"  volume {geom.signed_volume(mesh)/1000:.3f} cm³")
-        print(f"  watertight: {'yes ✅' if ok else 'no ❌'}  {stats}")
-        return 0 if ok else 1
-    print("inspect currently supports STL only")
+        return _report(path, mesh)
+    print("inspect supports STL and 3MF")
     return 2
+
+
+def _report(path: str, mesh, parts=None) -> int:
+    """Print size / volume / manifoldness for one mesh (or the 3MF's objects)."""
+    from . import geom
+
+    ok, stats = geom.check_watertight(mesh)
+    lo, hi = mesh.verts.min(0), mesh.verts.max(0)
+    print(f"{os.path.basename(path)}: {len(mesh.tris)} triangles")
+    print(f"  bbox  {hi[0]-lo[0]:.2f} × {hi[1]-lo[1]:.2f} × {hi[2]-lo[2]:.2f} mm")
+    print(f"  volume {geom.signed_volume(mesh)/1000:.3f} cm³")
+    if parts:
+        # A 3MF is checked part by part as well as whole: the whole-file check
+        # says "watertight" for two separately-closed shells that interpenetrate
+        # by 0.15 mm, which is exactly what keygen writes. Per-part is the
+        # claim that matters, because that is the unit the slicer brings in.
+        bad = []
+        for name, m in parts:
+            p_ok, _ = geom.check_watertight(m)
+            if not p_ok:
+                bad.append(name)
+        detail = f"{len(parts)} object(s)"
+        if bad:
+            detail += ", not watertight: " + ", ".join(bad)
+        print(f"  parts {detail}")
+        ok = ok and not bad
+    print(f"  watertight: {'yes ✅' if ok else 'no ❌'}  {stats}")
+    return 0 if ok else 1
+
+
+def _local(tag: str) -> str:
+    """Strip an XML namespace: `{ns}mesh` -> `mesh`."""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _read_3mf(path: str) -> list[tuple[str, "geom.Mesh"]]:
+    """Every mesh a 3MF prints, as (name, mesh), in build order.
+
+    Both writers here emit one plain `<object>` per colour, but a 3MF from a
+    slicer is a wrapper `<object>` whose `<components>` point into other .model
+    parts, sometimes with a transform. Resolving that is the difference between
+    inspecting the file and inspecting the first mesh in it, so this walks the
+    build items through components instead of trusting the flat shape.
+    """
+    import numpy as np
+
+    from . import geom
+
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if n.lower().endswith(".model")]
+        if not names:
+            raise ValueError("no .model part in the archive")
+        docs = {n: ET.fromstring(z.read(n)) for n in names}
+
+    root = "3D/3dmodel.model" if "3D/3dmodel.model" in docs else names[0]
+    # objectid -> (element, source part) so a component can hop between files.
+    objs: dict[tuple[str, str], ET.Element] = {}
+    for part, doc in docs.items():
+        for el in doc.iter():
+            if _local(el.tag) == "object" and el.get("id"):
+                objs[(part, el.get("id"))] = el
+
+    def mesh_of(el: ET.Element) -> geom.Mesh | None:
+        for child in el:
+            if _local(child.tag) != "mesh":
+                continue
+            vs = [(float(v.get("x", 0)), float(v.get("y", 0)), float(v.get("z", 0)))
+                  for v in child.iter() if _local(v.tag) == "vertex"]
+            ts = [(int(t.get("v1")), int(t.get("v2")), int(t.get("v3")))
+                  for t in child.iter() if _local(t.tag) == "triangle"]
+            if not vs or not ts:
+                return None
+            return geom.Mesh(np.asarray(vs, float), np.asarray(ts, np.int64))
+        return None
+
+    def apply(m: geom.Mesh, transform: str | None) -> geom.Mesh:
+        """3MF writes a 4x3 row-vector matrix: three rows of basis, then the
+        translation. Identity is `1 0 0 0 1 0 0 0 1 0 0 0`, so reading it as
+        three rows of FOUR turns the identity into a nonsense matrix that maps
+        every point to (x, x, x) — which still parses and still looks
+        watertight, and reports a 58 mm cube."""
+        if not transform:
+            return m
+        vals = [float(v) for v in transform.split()]
+        if len(vals) != 12:
+            return m
+        t = np.asarray(vals, float).reshape(4, 3)
+        return geom.Mesh(m.verts @ t[:3] + t[3], m.tris)
+
+    out: list[tuple[str, geom.Mesh]] = []
+
+    def walk(el: ET.Element, part: str, transform: str | None) -> None:
+        m = mesh_of(el)
+        if m is not None:
+            out.append((el.get("name") or f"object {el.get('id')}", apply(m, transform)))
+            return
+        for child in el:
+            if _local(child.tag) != "components":
+                continue
+            for comp in child:
+                if _local(comp.tag) != "component":
+                    continue
+                src = (comp.get("{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}path") or "").lstrip("/")
+                target = objs.get((src or part, comp.get("objectid")))
+                if target is not None:
+                    walk(target, src or part, comp.get("transform") or transform)
+
+    build = next((d for d in docs.values() if d.find(".//{*}build") is not None), docs[root])
+    for item in [el for el in build.iter() if _local(el.tag) == "item"]:
+        el = objs.get((root, item.get("objectid")))
+        if el is not None:
+            walk(el, root, item.get("transform"))
+    return out
 
 
 if __name__ == "__main__":

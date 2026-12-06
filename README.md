@@ -43,7 +43,7 @@ keygen make    build one keychain
 keygen batch   one keychain per line of a text file
 keygen fonts   list the font files keygen can use (--search)
 keygen icons   list the built-in icon shapes
-keygen inspect report size / volume / watertightness of an STL
+keygen inspect report size / volume / watertightness of an STL or 3MF
 ```
 
 Common flags (`make` and `batch` both accept every `Config` field):
@@ -150,8 +150,13 @@ complaining about coincident faces.
 
 Quality checks applied automatically (`warnings` in the JSON / CLI output):
 mesh watertightness, plate area, thinnest text stroke vs. a 0.4 mm nozzle,
-text height vs. layer height. `keygen inspect <file>.stl` re-checks an exported
-file independently.
+text height vs. layer height. `keygen inspect <file>.3mf` re-checks an exported
+file independently, object by object as well as whole. `tests/` runs the same
+promises end to end:
+
+```bash
+.venv/bin/python -m unittest discover tests
+```
 
 ## Fonts
 
