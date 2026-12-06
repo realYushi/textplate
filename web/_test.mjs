@@ -87,15 +87,15 @@ const cases = {
   "ring slot": { ringStyle: "slot" },
   "ring hole": { ringStyle: "hole", ringWall: 3, outline: 3.5 },
   "ring top": { ringSide: "top" },
-  "curved": { text: "BIRTHDAY", curveDeg: 60, icon: "none" },
+  "curved": { text: "BIRTHDAY", curveDeg: 60, icons: { left: "", right: "", top: "", bottom: "" } },
   "two lines": { text: "Happy\nBirthday" },
   "uppercase": { uppercase: true, text: "Alexander", sizeLine1: 9 },
-  "icon right": { icon: "crown", iconSide: "right", text: "MAX" },
-  "icon bottom": { icon: "paw", iconSide: "bottom" },
+  "icon right": { icons: { left: "", right: "crown", top: "", bottom: "" }, text: "MAX" },
+  "icon bottom": { icons: { left: "", right: "", top: "", bottom: "paw" } },
   "four icons": { icons: { left: "😀", right: "🐻", top: "🌙", bottom: "🎁" }, text: "ALL" },
   "two icons": { icons: { left: "⭐", right: "", top: "", bottom: "🎂" } },
   "max width": { maxWidth: 40, text: "Bartholomew" },
-  "max width+icon": { maxWidth: 42, text: "Bartholomew", icon: "star", iconSize: 12 },
+  "max width+icon": { maxWidth: 42, text: "Bartholomew", iconSize: 12, icons: { left: "⭐", right: "", top: "", bottom: "" } },
   // Icons sit INSIDE the width the cap is about, so a cap that ignored them
   // returned a 62 mm keychain for `max_width=40`. Asserting the bound on a
   // four-slot build is what keeps that from coming back.
@@ -103,7 +103,7 @@ const cases = {
     maxWidth: 44, text: "Bartholomew", iconSize: 10,
     icons: { left: "😀", right: "🐻", top: "🌙", bottom: "🎁" },
   },
-  "no icon": { icon: "none" },
+  "no icon": { icons: { left: "", right: "", top: "", bottom: "" } },
 };
 
 let failures = 0;
@@ -297,7 +297,7 @@ for (const [name, cfg] of Object.entries(cases)) {
           problems.push(`${item.icon} ${item.label} warns at the default 11 mm`);
         }
         // 3. and it actually builds into closed solids
-        const model = core.buildModel({ icon: item.icon }, font, { emojiFont });
+        const model = core.buildModel({ icons: { left: item.icon } }, font, { emojiFont });
         const closed = model.parts.every((p) => {
           const mesh = core.extrudePart(p);
           const edges = new Map();
@@ -379,25 +379,34 @@ for (const [name, cfg] of Object.entries(cases)) {
  * with four slots has to honour all four. Both are easy to break silently:
  * a fallback that fires when it should not would overwrite a deliberately
  * empty side, and a missing fallback would drop a saved icon on load.
+ *
+ * The fallback is a LOAD-time fold (`foldLegacyIcon`), so it is the fold that
+ * gets asserted here — `iconSlots` is now a plain read of the slots.
  */
 {
   const problems = [];
   const sides = ["left", "right", "top", "bottom"];
   // 1. Legacy config: one icon, one side.
-  const legacy = core.iconSlots({ icon: "snowman", iconSide: "top" });
-  if (legacy.top !== "snowman") problems.push(`legacy icon did not reach its side (top=${JSON.stringify(legacy.top)})`);
+  const legacy = core.foldLegacyIcon({ icon: "snowman", iconSide: "top" });
+  if (legacy.icons.top !== "snowman") problems.push(`legacy icon did not reach its side (top=${JSON.stringify(legacy.icons.top)})`);
+  if ("icon" in legacy || "iconSide" in legacy) problems.push("the fold left the legacy fields behind");
   // 1b. The old `inner-left` / `inner-right` spellings map onto left / right.
-  const inner = core.iconSlots({ icon: "star", iconSide: "inner-right" });
-  if (inner.right !== "star") problems.push(`inner-right did not map to right (got ${JSON.stringify(inner)})`);
+  const inner = core.foldLegacyIcon({ icon: "star", iconSide: "inner-right" });
+  if (inner.icons.right !== "star") problems.push(`inner-right did not map to right (got ${JSON.stringify(inner.icons)})`);
   // 2. New config wins over the legacy fields, including when it is empty.
-  const fresh = core.iconSlots({ icons: { left: "", right: "🌙" }, icon: "snowman", iconSide: "left" });
-  if (fresh.left) problems.push("legacy icon leaked into a side the slot map left empty");
-  if (fresh.right !== "🌙") problems.push(`slot map lost a side (right=${JSON.stringify(fresh.right)})`);
-  // 2b. The CLI writes `"icons": {}` next to a legacy `--icon`, so an empty map
+  const fresh = core.foldLegacyIcon({ icons: { left: "", right: "🌙" }, icon: "snowman", iconSide: "left" });
+  if (fresh.icons.left) problems.push("legacy icon leaked into a side the slot map left empty");
+  if (fresh.icons.right !== "🌙") problems.push(`slot map lost a side (right=${JSON.stringify(fresh.icons.right)})`);
+  // 2b. The CLI wrote `"icons": {}` next to a legacy `--icon`, so an empty map
   //     must not be read as "already migrated" — that would strand the icon in
-  //     a field the picker no longer shows.
-  const cli = core.iconSlots({ icons: {}, icon: "star", iconSide: "bottom" });
-  if (cli.bottom !== "star") problems.push(`empty icons map hid the legacy icon (got ${JSON.stringify(cli)})`);
+  //     a field nothing reads any more.
+  const cli = core.foldLegacyIcon({ icons: {}, icon: "star", iconSide: "bottom" });
+  if (cli.icons.bottom !== "star") problems.push(`empty icons map hid the legacy icon (got ${JSON.stringify(cli.icons)})`);
+  // 2c. A legacy icon with no recorded side lands on the old default (`left`)
+  //     rather than being dropped on the floor.
+  const noSide = core.foldLegacyIcon({ icon: "crown" });
+  if ("icon" in noSide) problems.push("a legacy icon with no side survived as a stray field");
+  if (noSide.icons.left !== "crown") problems.push(`a side-less legacy icon did not default to left (got ${JSON.stringify(noSide.icons)})`);
   // 3. Every side present, always, whatever the input.
   for (const bad of [{}, { icons: {} }, { icons: { top: "none" } }]) {
     const s = core.iconSlots(bad);

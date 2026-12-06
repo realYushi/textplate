@@ -60,14 +60,10 @@ class Config:
     scale: float = 1.0
 
     # ---- icon slots -----------------------------------------------------
-    # One glyph per side, each independently empty. `icons` is the real field;
-    # `icon`/`icon_side` remain because every saved config and every CLI flag
-    # predate the four slots. `icon_slots()` below folds them in.
+    # One glyph per side, each independently empty. `icon_slots()` normalises it.
     icons: dict[str, str] = field(default_factory=dict)
-    icon: str = "none"
     icon_size: float = 16.0
     icon_color: str = "#FFFFFF"
-    icon_side: str = "left"  # left | right | top | bottom (inner-left/right accepted)
     icon_gap: float = 0.8
     icon_height: float = 0.8  # 0 = same as raise_height
 
@@ -99,6 +95,7 @@ class Config:
     def load(cls, path: str) -> "Config":
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
+        data = _fold_legacy_icon(data)
         known = {f.name for f in fields(cls)}
         return cls(**{k: v for k, v in data.items() if k in known})
 
@@ -116,24 +113,51 @@ class Config:
 # CLI and the geometry loop cannot disagree about what the sides are.
 ICON_SIDES = ("left", "right", "top", "bottom")
 
+# The spellings an old config may carry. `inner-left` / `inner-right` were the
+# names in the first release and are still in files on disk.
+LEGACY_SIDES = {"inner-left": "left", "inner-right": "right"}
+
 
 def icon_slots(cfg: "Config") -> dict[str, str]:
-    """Read the four icon slots, falling back to the single-icon fields.
+    """Read the four icon slots, normalised.
 
-    Always returns all four keys. A config written before the slots existed has
-    its one icon on one side and no `icons` map at all; honouring that on read
-    (rather than rewriting the config) keeps an old file byte-identical right up
-    until something actually edits it.
+    Always returns all four keys. A sparse map is fine (that is what the CLI
+    takes), and `"none"` reads as empty so an exported config and a hand-written
+    one behave the same.
     """
     out = {}
     for side in ICON_SIDES:
         raw = str((cfg.icons or {}).get(side) or "").strip()
         out[side] = "" if raw.lower() == "none" else raw
-    if not any(out.values()):
-        legacy = str(cfg.icon or "").strip()
-        side = {"inner-left": "left", "inner-right": "right"}.get(cfg.icon_side, cfg.icon_side)
-        if legacy and legacy.lower() != "none" and side in ICON_SIDES:
-            out[side] = legacy
+    return out
+
+
+def _fold_legacy_icon(data: dict) -> dict:
+    """Move a pre-four-slot `icon` / `icon_side` pair onto the `icons` map.
+
+    Configs written before the slots existed carry one icon and the side it sat
+    on. Folding on read is what lets those files keep working now that the
+    single-icon fields are gone, and it is done on LOAD so no build path has to
+    know the old shape. An explicit non-empty `icons` wins: only a missing or
+    empty map falls back to the legacy pair.
+    """
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    name = str(out.pop("icon", "") or "").strip()
+    raw_side = str(out.pop("icon_side", "") or "").strip()
+    if not name or name.lower() == "none":
+        return out
+    slots = out.get("icons")
+    slots = dict(slots) if isinstance(slots, dict) else {}
+    if any(str(v or "").strip() for v in slots.values()):
+        return out
+    # No side recorded means the old default, which was `left`. Dropping the
+    # icon instead would silently lose it on a config that never named a side.
+    side = LEGACY_SIDES.get(raw_side, raw_side or "left")
+    if side in ICON_SIDES:
+        slots[side] = name
+    out["icons"] = slots
     return out
 
 

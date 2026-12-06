@@ -817,34 +817,45 @@ function unionPolys(list) {
 export const ICON_SIDES = ["left", "right", "top", "bottom"];
 
 /** Side names an older config can carry, mapped onto the four above. */
-const LEGACY_SIDES = { "inner-left": "left", "inner-right": "right" };
+export const LEGACY_SIDES = { "inner-left": "left", "inner-right": "right" };
 
 /**
- * Read the icon slots from a config, wherever they happen to live.
+ * Move a pre-four-slot `icon` / `iconSide` pair onto the `icons` map.
+ *
+ * Configs written before the slots existed carry one icon and the side it sat
+ * on. Folding on read is what lets those files keep working now that the
+ * single-icon fields are gone, and doing it at the boundary means no build or
+ * draw path has to know the old shape. An explicit non-empty `icons` map wins;
+ * only a missing or empty one falls back to the legacy pair, because the CLI
+ * used to write `"icons": {}` next to a `--icon`.
+ *
+ * Returns a new object; the input is not mutated.
+ */
+export function foldLegacyIcon(saved) {
+  if (!saved || typeof saved !== "object") return saved;
+  const out = { ...saved };
+  const name = typeof out.icon === "string" ? out.icon.trim() : "";
+  const want = typeof out.iconSide === "string" ? out.iconSide.trim() : "";
+  delete out.icon;
+  delete out.iconSide;
+  if (!name || name === "none") return out;
+  const slots = cleanIcons(out.icons);
+  if (ICON_SIDES.some((s) => slots[s])) return out;
+  const side = LEGACY_SIDES[want] || want || "left";
+  out.icons = ICON_SIDES.includes(side) ? { ...slots, [side]: name } : slots;
+  return out;
+}
+
+/**
+ * Read the icon slots from a config.
  *
  * Returns a fresh object keyed by side, always with all four keys, values
- * trimmed and "none" folded to "". Two reasons it is a function and not a
- * field read: every caller wants all four sides present, and a config that has
- * not been migrated yet still has its icon in the legacy `icon` field.
+ * trimmed and "none" folded to "". Every caller wants all four sides present,
+ * so this is a function rather than a field read — and there is exactly one of
+ * it, so a value cannot be normalised two different ways.
  */
 export function iconSlots(c) {
-  const slots = {};
-  for (const side of ICON_SIDES) {
-    const raw = (c && c.icons && c.icons[side]) || "";
-    const v = String(raw).trim();
-    slots[side] = v === "none" ? "" : v;
-  }
-  // Un-migrated config: one icon, one side. Honoured on read rather than
-  // rewritten, so a config that is never saved stays exactly as it was.
-  if (!ICON_SIDES.some((s) => slots[s]) && c && c.icon) {
-    const v = String(c.icon).trim();
-    // `inner-left` / `inner-right` are the old spellings the Python CLI still
-    // accepts for left / right, and they appear in exported configs.
-    const want = String(c.iconSide || "").trim();
-    const side = ICON_SIDES.includes(want) ? want : LEGACY_SIDES[want];
-    if (v && v !== "none" && side) slots[side] = v;
-  }
-  return slots;
+  return cleanIcons(c && c.icons);
 }
 
 /** True when at least one side holds something the font can draw. */
@@ -936,12 +947,6 @@ export const DEFAULTS = {
   // picker, the model and the fit calculation iterate one list instead of each
   // having its own idea of what the sides are.
   icons: { left: "heart", right: "", top: "", bottom: "" },
-  // Legacy single-icon fields. Kept so a config written before the four slots
-  // existed still loads: the app's `migrateCfg()` moves `icon` onto `iconSide`
-  // once, and `iconSlots()` honours it on read for a config nobody has opened.
-  // Nothing writes them any more.
-  icon: "none",
-  iconSide: "left",
   iconSize: 11,
   iconColor: "#FFFFFF",
   iconGap: 1.2,

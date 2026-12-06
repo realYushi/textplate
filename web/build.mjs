@@ -82,7 +82,7 @@ const CORE_EXPORTS = [
   "renderPreview", "screenGuide", "autoFit", "toBinarySTL", "toOBJ", "toMTL", "to3MF", "hexRgb",
   "groupRings", "triangulateGrouped", "offset", "boolOp", "bounds", "clean",
   "dropPinholes", "shapeText", "makeIcon", "iconText", "iconIsWord", "scalePolys", "translate",
-  "iconSlots", "cleanIcons", "hasIcons", "ICON_SIDES",
+  "iconSlots", "cleanIcons", "hasIcons", "ICON_SIDES", "foldLegacyIcon",
   "ICONS", "PLACEHOLDER_TEXT",
   "glyphRuns", "applyLigatures", "segmentEmoji", "hasEmoji",
 ];

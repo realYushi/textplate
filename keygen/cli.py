@@ -41,6 +41,13 @@ def _add_overrides(p: argparse.ArgumentParser) -> None:
             p.add_argument(flag, dest=f.name, type=float)
         else:
             p.add_argument(flag, dest=f.name, type=str)
+    # `--icon NAME` is the single-icon shorthand, and it has to be declared
+    # explicitly: argparse resolves a bare `--icon` as an ambiguous prefix of
+    # `--icons` / `--icon-size` / `--icon-color` / ... and refuses to guess. The
+    # flag predates the four slots and is in the docs and in shell history, so
+    # it stays meaningful as "one icon, left side".
+    p.add_argument("--icon", dest="one_icon", metavar="NAME",
+                   help="shorthand for --icons '{\"left\":\"NAME\"}'")
 
 
 def _json_arg(raw: str):
@@ -54,15 +61,30 @@ def _json_arg(raw: str):
     return value
 
 
+def _overrides_from_args(args: argparse.Namespace) -> dict:
+    """Config field overrides from the parsed flags, minus text/out/name."""
+    overrides = {
+        f.name: getattr(args, f.name)
+        for f in dataclasses.fields(Config)
+        if getattr(args, f.name, None) is not None
+        and f.name not in ("text", "out_dir", "name")
+    }
+    if getattr(args, "one_icon", None):
+        # Runs after the field loop, so an explicit `--icons` map is already in
+        # `overrides` and `setdefault` keeps it: the shorthand is a convenience
+        # for "one icon on the left", not a way to override a map the caller
+        # spelled out. Shared by `make` and `batch` so the two cannot drift.
+        slots = dict(overrides.get("icons") or {})
+        slots.setdefault("left", args.one_icon)
+        overrides["icons"] = slots
+    return overrides
+
+
 def _cfg_from_args(args: argparse.Namespace) -> Config:
     cfg = Config()
     if getattr(args, "config", None):
         cfg = Config.load(args.config)
-    overrides = {}
-    for f in dataclasses.fields(Config):
-        val = getattr(args, f.name, None)
-        if val is not None and f.name not in ("out_dir",):
-            overrides[f.name] = val
+    overrides = _overrides_from_args(args)
     if getattr(args, "text", None) is not None:
         # allow "line one\nline two" from the shell
         overrides["text"] = args.text.replace("\\n", "\n")
@@ -132,12 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         base = Config.load(args.config) if args.config else Config()
         if getattr(args, "out", None):
             base = base.update(out_dir=args.out)
-        overrides = {
-            f.name: getattr(args, f.name)
-            for f in dataclasses.fields(Config)
-            if getattr(args, f.name, None) is not None
-            and f.name not in ("text", "out_dir", "name")
-        }
+        overrides = _overrides_from_args(args)
         lines = [
             ln.strip()
             for ln in open(args.file, encoding="utf-8").read().splitlines()

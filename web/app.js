@@ -15,7 +15,7 @@
 import {
   DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, iconIsWord, hasEmoji,
-  iconSlots, cleanIcons, hasIcons, ICON_SIDES,
+  iconSlots, cleanIcons, foldLegacyIcon, hasIcons, ICON_SIDES,
   PLACEHOLDER_TEXT, autoFit,
 } from "./core.js";
 import { ICON_GROUPS } from "./icons.js";
@@ -144,37 +144,21 @@ function restoreCfg(base) {
 /**
  * Bring an older saved config forward.
  *
- * Two shapes exist in the wild. A config written before the four slots has one
- * `icon` and one `iconSide`; a config written after has an `icons` map and no
- * meaning for the old fields. The merge above cannot tell them apart, because
- * `icons` is always present after merging in the defaults — including when the
- * save had no icons key at all. So the check is on the SAVED object: no `icons`
- * key means the save is from the old version, and its single icon has to move
- * to its side rather than being overridden by the default heart.
+ * A config written before the four slots has one `icon` and one `iconSide` and
+ * no `icons` map. `foldLegacyIcon` moves that pair onto the map, and it is
+ * called here on the SAVED object rather than on the merge result — `icons` is
+ * always present after merging in the defaults, so the merged object cannot
+ * tell an old save from a new one.
  *
- * The old fields are then cleared. Leaving them set would let the migration
- * re-run and, worse, a later save would carry a stale `icon` that the picker
- * does not show.
+ * A save that HAS an `icons` key owns its slots, even when all four are empty.
+ * Without that check an intentionally blank keychain would come back with the
+ * default heart on the left.
  */
 function migrateCfg(saved, out) {
-  // An empty map counts as no map: the CLI writes `"icons": {}` alongside a
-  // legacy `--icon`, and treating the empty object as "already migrated" would
-  // leave that save's icon stranded in a field the picker no longer reads.
-  const slots = saved && saved.icons && typeof saved.icons === "object" ? cleanIcons(saved.icons) : null;
-  if (slots && ICON_SIDES.some((s) => slots[s])) {
-    out.icons = slots;
-    return out;
-  }
-  const legacy = typeof saved.icon === "string" ? saved.icon.trim() : "";
-  const want = typeof saved.iconSide === "string" ? saved.iconSide.trim() : "";
-  // `inner-left` / `inner-right` are the names the Python CLI still accepts for
-  // left / right, and they appear in old saved configs. `core.iconSlots()` maps
-  // them too, but this writes the map, so it needs the resolved side.
-  const side = ICON_SIDES.includes(want) ? want
-    : ({ "inner-left": "left", "inner-right": "right" }[want] || "left");
-  out.icons = cleanIcons(legacy && legacy !== "none" ? { [side]: legacy } : {});
-  out.icon = "none";
-  out.iconSide = "left";
+  const folded = foldLegacyIcon(saved);
+  if (folded && folded.icons) out.icons = cleanIcons(folded.icons);
+  delete out.icon;
+  delete out.iconSide;
   return out;
 }
 
@@ -716,9 +700,6 @@ const slotOf = (side) => iconSlots(cfg)[side] || "";
 /** Write one side and rebuild. */
 function setSlot(side, value) {
   cfg.icons = cleanIcons({ ...iconSlots(cfg), [side]: value });
-  // The legacy single-icon fields would otherwise keep re-seeding this side on
-  // every read, so editing any slot retires them for good.
-  cfg.icon = "none";
   syncIconPick();
   scheduleBuild(false, 0);
 }
