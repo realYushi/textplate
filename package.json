@@ -1,0 +1,9 @@
+{
+  "name": "textplate",
+  "private": true,
+  "type": "module",
+  "description": "Static site name for `cf deploy`. This package has no dependencies: the browser app vendors its libraries and web/build.mjs uses nothing from npm.",
+  "scripts": {
+    "build": "node web/build.mjs"
+  }
+}

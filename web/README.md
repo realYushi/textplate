@@ -285,8 +285,12 @@ says so in the status line.
 
 ## Hosting
 
-It is already hosted: **https://realyushi.github.io/textplate/**, built and
-published by `.github/workflows/pages.yml` on every push to `main`.
+Two hosts are already set up and both serve the same bytes:
+
+| | URL | how |
+| --- | --- | --- |
+| GitHub Pages | **https://realyushi.github.io/textplate/** | `.github/workflows/pages.yml`, on every push to `main` |
+| Cloudflare | **https://textplate.realyushi.workers.dev/** | `cf deploy web/dist`, run by hand |
 
 There is nothing to host but one file. The app has no server-side code, no API
 calls, no cookies, and no build step on the host; the only browser storage it
@@ -295,8 +299,14 @@ on their own machine. Any static host works, and so does `file://`.
 
 ```bash
 node build.mjs                     # writes dist/index.html + dist/textplate.html
-npx wrangler pages deploy dist     # Cloudflare Pages (no config file needed)
+cf deploy web/dist                 # Cloudflare (assets-only Worker)
+npx wrangler pages deploy dist     # Cloudflare Pages, if you prefer that product
 ```
+
+`cf deploy` needs the root `package.json` for its `name` field: without it the
+Worker is named after the project directory, which would deploy this as
+`keychain-gen`. That is the only thing the file is for, and it lists no
+dependencies because there are none to list.
 
 Cloudflare Pages, GitHub Pages, Netlify, Vercel, S3 + CloudFront, and `python3
 -m http.server` are all the same exercise: serve `dist/` and open `/`. No
