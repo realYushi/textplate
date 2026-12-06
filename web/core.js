@@ -21,8 +21,6 @@ const CLIP_SCALE = 1000; // clipper works in integers: 1/1000 mm
 const SHELLS = new Set(["base", "plate_top"]);
 const OV = 0.15;         // mm of overlap between stacked parts
 
-export const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-
 /** Call into the global ClipperLib loaded by a plain <script> tag. */
 const CL = () => globalThis.ClipperLib;
 
@@ -265,11 +263,6 @@ const mapRings = (polys, fn) => polys.map((g) => g.map((ring) => ring.map(fn)));
 
 export const translate = (polys, dx, dy) => mapRings(polys, ([x, y]) => [x + dx, y + dy]);
 export const scalePolys = (polys, k) => mapRings(polys, ([x, y]) => [x * k, y * k]);
-
-export function rotate(polys, deg) {
-  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
-  return mapRings(polys, ([x, y]) => [x * c - y * s, x * s + y * c]);
-}
 
 const circleRing = (cx, cy, r, n = 64) => {
   const pts = [];
@@ -1349,27 +1342,6 @@ function minFeature(polys) {
 }
 
 /* -------------------------------------------------------------- 5. meshing */
-
-/** Triangulate a polygon set with earcut: outer rings cw, holes ccw. */
-export function triangulate(polys) {
-  const out = [];
-  for (const ring of polys) {
-    if (ring.length < 4) continue;
-    // ring[0] === ring[last]; earcut wants flat coords + hole indices
-    const flat = [];
-    for (const [x, y] of ring) flat.push(x, y);
-    const tris = earcutFn()(flat);
-    for (let i = 0; i < tris.length; i += 3) {
-      const a = tris[i] * 2, b = tris[i + 1] * 2, c = tris[i + 2] * 2;
-      out.push([
-        [flat[a], flat[a + 1]],
-        [flat[b], flat[b + 1]],
-        [flat[c], flat[c + 1]],
-      ]);
-    }
-  }
-  return out;
-}
 
 /** Group clipper output (outer + hole rings) back into (outer, holes) pairs. */
 const nesting = (v) => {
