@@ -70,6 +70,24 @@ class TextplateCliTest(unittest.TestCase):
         self.assertEqual(self._bbox(stl.stdout), self._bbox(tmf.stdout))
         self.assertIn("watertight: yes", tmf.stdout)
 
+    def test_the_thin_stroke_threshold_matches_the_app(self):
+        """One number, or the same design gets two answers.
+
+        The CLI warned below 1.0 mm and the app below 0.45 mm, so a 0.98 mm
+        stroke — 2.5 extrusion lines — was called risky by `make` and fine by
+        the preview of the same design.
+        """
+        from textplate.model import Config, build, min_feature
+
+        thin = build(Config(text="Yushi", size_auto=False, size_line1=1.2, size_line2=1.2))
+        self.assertLess(min_feature(thin.relief_2d), 0.45)
+        self.assertTrue(any("0.4 mm nozzle" in w for w in thin.warnings), thin.warnings)
+
+        # 2.5 lines: printable, and both sides must agree that it is.
+        ok = build(Config(text="Yushi", size_auto=False, size_line1=4.0, size_line2=4.0))
+        self.assertGreater(min_feature(ok.relief_2d), 0.45)
+        self.assertEqual([w for w in ok.warnings if "nozzle" in w], [])
+
     def test_inspect_rejects_a_file_that_is_not_a_3mf(self):
         bad = os.path.join(self.tmp, "bad.3mf")
         with open(bad, "w", encoding="utf-8") as fh:

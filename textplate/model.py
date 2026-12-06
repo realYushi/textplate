@@ -434,8 +434,11 @@ def build(cfg: Config) -> Build:
         warn.append(f"ring_wall {cfg.ring_wall} mm is thin for a keyring (≥2.4 mm recommended)")
     if cfg.ring and cfg.ring_hole < 3.0:
         warn.append("ring_hole < 3 mm will not fit most split rings")
+    # 0.45 mm, matching `minFeature` in `web/core.js` and the number the docs
+    # publish. It was 1.0 here, so the CLI warned about a 0.98 mm stroke (2.5
+    # extrusion lines, perfectly printable) on designs the app called fine.
     stroke = min_feature(relief)
-    if 0 < stroke < 1.0:
+    if 0 < stroke < 0.45:
         warn.append(f"thinnest text feature ≈ {stroke:.2f} mm — risky with a 0.4 mm nozzle")
 
     top_z = max(p.z1 for p in parts)
