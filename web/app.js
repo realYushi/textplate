@@ -312,7 +312,6 @@ function releaseFit() {
 // Pan is a fraction of the viewport, not a world offset: the renderer re-fits the
 // scene to the canvas every frame, so only a normalised value survives a resize.
 let panX = 0, panY = 0;
-let spin = false;
 let dirty = true;
 let interacting = false;   // true while a slider is being dragged
 
@@ -720,36 +719,15 @@ function setIcon(v) {
 /* -------------------------------------------------------------- size bar */
 
 /**
- * Keep the width field and the read-only height/thickness honest.
+ * Keep the "scale the hole too" row honest.
  *
- * The field shows the MEASURED plate width rather than the requested target.
- * Those differ whenever text is what sets the size (no target yet) or when a
- * limit clamped the result, and a control that reports the request instead of
- * the result is exactly how you print something 3 mm larger than you checked.
+ * This was `syncSizeBar`, which also drove the bar's width field and its
+ * read-only height/thickness readouts. Those controls are gone (the width is
+ * the canvas guide now), but the row still has to grey out when nothing can be
+ * scaled, and that was the one part of the old function with no other owner.
  */
-let lastTargetInput = "";
-function syncSizeBar() {
-  const field = $("targetWidth");
-  const w = model.info.plateW;
-  $("dimH").textContent = model.info.plateH.toFixed(1) + " mm";
-  $("dimZ").textContent = model.info.maxZ.toFixed(1) + " mm";
-  // Do not fight the user mid-typing: only rewrite when the value is not what
-  // they are currently editing.
-  const shown = w.toFixed(1);
-  if (document.activeElement !== field && field.value !== shown) {
-    field.value = shown;
-    lastTargetInput = shown;
-  }
-  // A dashed underline means "this is the measured size, set a number to pin
-  // it"; solid means a target is being enforced ON THAT AXIS.
-  const axis = cfg.targetAxis || "w";
-  field.classList.toggle("derived", axis !== "w" || !cfg.targetWidth);
-  $("dimH").classList.toggle("pinned", axis === "h" && cfg.targetH > 0);
-  $("dimZ").classList.toggle("pinned", axis === "z" && cfg.targetZ > 0);
+function syncSizeControls() {
   $("scaleholerow")?.classList.toggle("off", !(cfg.targetWidth > 0 || cfg.targetH > 0 || cfg.targetZ > 0 || Math.abs(cfg.scale - 1) > 1e-6));
-  // The buttons work on whole millimetres from the measured width.
-  $("sizeDown").disabled = w <= 6;
-  $("sizeUp").disabled = w >= 300;
 }
 
 /**
@@ -760,10 +738,6 @@ function syncSizeBar() {
  */
 function clearTargetOnManualSize() {
   if (cfg.targetWidth) { cfg.targetWidth = 0; }
-}
-
-function setTargetWidth(mm) {
-  setTarget("w", mm);
 }
 
 /**
@@ -1056,36 +1030,7 @@ const initUI = () => {
       if (hit) { fontFocus = names.indexOf(hit); syncFontFocus(); }
     }
   });
-  // size bar: type a width, or nudge it
-  $("targetWidth").addEventListener("input", (e) => {
-    const raw = e.target.value.trim();
-    lastTargetInput = raw;
-    if (raw === "") { cfg.targetWidth = 0; scheduleBuild(true); return; }
-    const v = Number(raw);
-    if (!Number.isFinite(v) || v <= 0) return;
-    cfg.targetWidth = Math.min(300, Math.max(5, v));
-    interacting = true;
-    // Pin on the FIRST keystroke that pins a target, so every preview during
-    // typing already shows the change of size instead of hiding it.
-    if (v > 0 && !fitPinned) { pinFit(); sizeGesture = true; }
-    scheduleBuild(true);
-  });
-  $("targetWidth").addEventListener("change", () => {
-    interacting = false;
-    pinFit();
-    sizeGesture = true;
-    scheduleBuild(false, 0);
-  });
-  // Enter commits and gives the field back, so ⌥→ / Tab keep working
-  $("targetWidth").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.target.blur(); }
-  });
-  const nudge = (d) => {
-    const base = cfg.targetWidth > 0 ? model.info.plateW : model.info.plateW;
-    setTargetWidth(Math.round(base) + d);
-  };
   // "Scale the hole too" only means something when the piece can be scaled.
-  // Only meaningful when something is actually being scaled.
   const scaling = () => cfg.targetWidth > 0 || cfg.targetH > 0 || cfg.targetZ > 0 || Math.abs(cfg.scale - 1) > 1e-6;
   const syncScaleHole = () => {
     const row = $("scaleholerow");
@@ -1100,24 +1045,24 @@ const initUI = () => {
   });
   syncScaleHole();
 
-  $("sizeDown").addEventListener("click", () => nudge(-1));
-  $("sizeUp").addEventListener("click", () => nudge(1));
+  // ⌥← / ⌥→ anywhere outside a text field: whole-millimetre tuning of the
+  // print width. This outlived the − / + buttons it used to mirror, because it
+  // is the one way to hit an exact round size without aiming at a 6 px grip.
   addEventListener("keydown", (e) => {
-    // ⌥← / ⌥→ anywhere outside a text field: the fastest way to tune a print size
     if (!e.altKey || e.metaKey || e.ctrlKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     const t = e.target;
     if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
     e.preventDefault();
-    nudge(e.key === "ArrowLeft" ? -1 : 1);
+    setTarget("w", Math.round(model.info.plateW) + (e.key === "ArrowLeft" ? -1 : 1));
   });
 
   bindRange("sizeLine1", "sizeLine1", (v) => v.toFixed(2) + " mm");
   // The type-size slider and the width target are two handles on the same
   // number. Moving the slider is the more specific gesture, so it WINS: the
-  // width target is cleared, and the field then reports the measured result.
-  // Leaving both set means the slider silently does nothing, which is worse
-  // than one of them letting go.
+  // width target is cleared, and the canvas guide then reports the measured
+  // result. Leaving both set means the slider silently does nothing, which is
+  // worse than one of them letting go.
   $("sizeLine1").addEventListener("input", clearTargetOnManualSize);
   $("sizeLine2").addEventListener("input", clearTargetOnManualSize);
   bindRange("sizeLine2", "sizeLine2", (v) => v.toFixed(2) + " mm");
@@ -1223,20 +1168,6 @@ const initUI = () => {
     selectTab(tabs[j], true);
   });
 
-  // view buttons
-  $("btnSpin").onclick = () => setSpin(!spin);
-  // The view presets re-frame, so they clear any pan as well: after panning to
-  // inspect an end, "front" should show the whole piece centred, not the same
-  // off-centre crop at a different angle.
-  const setView = (az, el, z) => {
-    if (spin) setSpin(false);   // a preset is an explicit aim; keep it
-    azimuth = az; elevation = el; zoom = z; panX = 0; panY = 0;
-    releaseFit();              // a preset means "show me the whole piece"
-    dirty = true; noteMovement();
-  };
-  $("btnTop").onclick = () => setView(0, 90, zoom);
-  $("btnFront").onclick = () => setView(0, 0, zoom);
-  $("btnIso").onclick = () => setView(20, 26, 1);
   $("btn3mf").onclick = () => download("3mf");
   $("btnStl").onclick = () => download("stl");
   $("btnObj").onclick = () => download("obj");
@@ -1300,7 +1231,7 @@ async function doBuild() {
   const fast = interacting;
   // A change of TEXT or FONT changes the silhouette, and a pinned scale would
   // then crop the new text or leave it tiny in the middle. Only resizing keeps
-  // the pin (and `setTargetWidth` re-pins it anyway).
+  // the pin (dragging a grip re-pins it anyway).
   const shapeKey = JSON.stringify([cfg.text, cfg.font, cfg.icon, cfg.mode,
     cfg.ring, cfg.ringStyle, cfg.ringSide, cfg.magnet]);
   if (!interacting && shapeKey !== lastShapeKey) {
@@ -1343,7 +1274,7 @@ async function doBuild() {
     lastBuildMs = ms;
     const warn = model.warnings;   // an ARRAY; `.length` is used by the legend dot
     const nWarn = warn.length;
-    syncSizeBar();
+    syncSizeControls();
   // The type size shown must be the size BUILT. In object mode the piece is
   // scaled through its millimetre inputs, so `cfg.sizeLine1` is the input, not
   // the result — displaying it at 40 mm width claimed "8.00 mm" for 5.5 mm type.
@@ -1409,19 +1340,6 @@ async function doBuild() {
 let dragging = false, lastX = 0, lastY = 0, sharpeningTimer = null;
 let panning = false;      // right-button drag (or two-finger scroll) moves the view
 
-/**
- * Turn the turntable on or off, keeping the button's highlight in sync.
- *
- * Every path that changes the view goes through here rather than flipping `spin`
- * directly, because the highlight is state, not decoration: leaving it lit while
- * the spin is off tells the user the wrong thing about what the next click does.
- */
-function setSpin(on) {
-  spin = on;
-  $("btnSpin").classList.toggle("primary", spin);
-  if (!spin) noteMovement();   // settle back to full resolution when stopped
-}
-
 // Panning is stored normalised (fraction of the viewport), so it has to be
 // divided by the canvas size in CSS pixels. That makes the drag 1:1 — the model
 // keeps up with the pointer regardless of window size — instead of a fixed
@@ -1430,10 +1348,6 @@ function setSpin(on) {
 cv.addEventListener("contextmenu", (e) => e.preventDefault());
 
 cv.addEventListener("pointerdown", (e) => {
-  // Touching the canvas takes over the camera, so the turntable stops. It does
-  // not resume on release: once you have aimed the model by hand, a spin
-  // restarting a moment later would undo the aim. Press the spin button again.
-  if (spin) setSpin(false);
   // A grip wins over the camera: it is a small target the user aimed at
   // deliberately, and orbiting when you meant to resize is the worse mistake.
   if (e.button === 0 && gripAt(e.clientX, e.clientY)) {
@@ -1497,7 +1411,6 @@ cv.addEventListener("pointermove", (e) => {
 });
 cv.addEventListener("wheel", (e) => {
   e.preventDefault();
-  if (spin) setSpin(false);   // same rule as a drag: touching the view stops it
   reveal();
   // Shift+wheel pans for trackpad users, who have no right button; the deltaY
   // also carries the horizontal axis on a trackpad's two-finger scroll.
@@ -1559,12 +1472,7 @@ function closeDimEditor(commit) {
   if (!(v > 0)) return;
   setTarget(axis, v);
 }
-// The bar's readouts are the same numbers as the canvas chips, so they open the
-// same editor — anchored at the readout instead of at a chip.
-for (const [id, axis] of [["dimH", "h"], ["dimZ", "z"]]) {
-  const el = $(id);
-  if (el) el.addEventListener("dblclick", () => openDimEditor(axis, null));
-}
+
 $("dimedit").addEventListener("submit", (e) => { e.preventDefault(); closeDimEditor(true); });
 $("diminput").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); closeDimEditor(false); }
@@ -1587,13 +1495,11 @@ cv.addEventListener("dblclick", (e) => {
   dirty = true;
 });
 
-let lastSpin = performance.now();
-
 /**
  * Resolution policy — the second half of the lag fix.
  *
  * Cost is proportional to pixels, and every frame here is a software
- * rasteriser. While the user is moving something (orbit, spin, slider) we draw
+ * rasteriser. While the user is moving something (orbit, pan, slider) we draw
  * at a reduced backing-store scale; the CSS stretches it, so the model still
  * tracks the pointer exactly, just slightly soft. ~250 ms after the last
  * movement we repaint once at full resolution. Nothing else changes.
@@ -1665,7 +1571,7 @@ function settle() {
   // pointer moves used to fire a full-resolution repaint with the button still
   // down — a 50 ms stall in the middle of a drag is precisely what reads as
   // "lagging". Wait for the gesture to actually end.
-  if (dragging || spin) {
+  if (dragging) {
     clearTimeout(settleTimer);
     settleTimer = setTimeout(settle, 250);
     return;
@@ -1691,16 +1597,9 @@ function resizeCanvas() {
 }
 
 let frameBusy = false;
-function frame(now) {
+function frame() {
   requestAnimationFrame(frame);
   resizeCanvas();
-  if (spin) {
-    // Same sense as a rightward drag, so releasing mid-spin does not appear to
-    // reverse direction.
-    azimuth -= (now - lastSpin) * 0.02;
-    noteMovement();
-  }
-  lastSpin = now;
   if (!dirty || !scene) return;
   dirty = false;
   const t0 = performance.now();
@@ -2272,11 +2171,6 @@ function moveSizeDrag(e) {
   const along = (dx * d.vx + dy * d.vy) / d.len;
   const perPx = d.startW / d.len;
   d.value = Math.max(6, Math.min(300, Math.round((d.startW + along * perPx) * 10) / 10));
-  // Show the size being aimed at while the line follows the pointer. The number
-  // is the point of the gesture, so it must move with the line and not wait for
-  // the release.
-  const field = $("targetWidth");
-  if (document.activeElement !== field) field.value = d.value.toFixed(1);
   drawOverlay();   // the overlay reads d.value; no rebuild, no re-raster
 }
 

@@ -302,44 +302,13 @@
   .stat > * + *::before { content: ""; }
   .stat i { font-style: normal; color: var(--dim2); padding: 0 6px; }
   .stat .placeholder { color: var(--dim); font-style: italic; }
+  .titleblock { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
   .spacer { flex: 1; min-width: 8px; }
 
-  /* ------------------------------------------------------------ size bar
-   * Width is the number a print decision hangs on, and it is also the handle
-   * for scaling: type it, or nudge it with − / +. Height and thickness follow,
-   * read-only, because they are consequences of the design rather than knobs. */
-  .sizebar {
-    display: flex; align-items: center; gap: 4px; flex: none;
-    padding: 3px 6px 3px 3px; border-radius: 8px;
-    background: var(--panel2); border: 1px solid var(--line);
-  }
-  .sizebar .nudge {
-    width: 24px; height: 26px; flex: none; padding: 0; cursor: pointer;
-    display: grid; place-items: center; font-size: 15px; line-height: 1;
-    background: var(--panel3); border: 1px solid var(--line); border-radius: 6px;
-    color: var(--dim); transition: color .12s, border-color .12s;
-  }
-  .sizebar .nudge:hover { color: var(--fg); border-color: var(--line2); }
-  .sizebar .nudge:active { transform: translateY(0.5px); }
-  .sizefield { display: flex; align-items: baseline; gap: 3px; }
-  .sizefield input {
-    width: 62px; padding: 3px 4px; text-align: right; font-size: 14px; font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    background: transparent; border: 0; border-bottom: 1px solid transparent; color: var(--fg);
-    border-radius: 0;
-  }
-  .sizefield input:hover { border-bottom-color: var(--line2); }
-  /* Dashed = "this is the measured width". Solid (or focused) = a target is
-     pinned and being enforced. */
-  .sizefield input.derived { border-bottom: 1px dashed var(--line2); }
-  .sizefield input:focus { outline: none; border-bottom-color: var(--accent); }
-  /* Chrome's number spinners sit on top of the digits at this width. */
-  .sizefield input::-webkit-outer-spin-button,
-  .sizefield input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-  .sizefield input { -moz-appearance: textfield; appearance: textfield; }
-  .sizefield .unit { font-size: 11px; color: var(--dim2); }
-  .dimsep { color: var(--dim2); font-size: 11px; }
-  .dimread { font-size: 11.5px; color: var(--dim2); font-variant-numeric: tabular-nums; }
+  /* --------------- export ---------------
+   * Buttons only. The width control and the camera presets that used to sit
+   * beside them are gone from the bar: the width is the canvas guide (drag its
+   * ends, or double-click a chip to type one) and the camera is the canvas. */
 
   button.btn {
     background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
@@ -353,17 +322,6 @@
   button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentfg); min-width: 118px; }
   button.btn.primary:hover { filter: brightness(1.07); }
   button.btn:disabled { opacity: .55; cursor: progress; }
-  .vbtns { display: flex; gap: 3px; background: var(--panel2); border: 1px solid var(--line);
-           border-radius: 8px; padding: 2px; }
-  .vbtns button {
-    background: none; border: 0; color: var(--dim); padding: 5px 8px; border-radius: 6px;
-    cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
-  }
-  .vbtns button:hover { color: var(--fg); background: var(--panel3); }
-  /* The spin toggle is the one view button with state, so it needs its own
-     active look: `.primary` only matched `button.btn`, which these are not. */
-  .vbtns button.primary { background: var(--accent); color: var(--accentfg); }
-  .vbtns button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 
   .viewwrap { flex: 1; min-height: 0; position: relative; }
   /* Inline dimension editor: floats over the canvas at the chip it edits. */
@@ -380,7 +338,6 @@
   }
   .dims input:focus { outline: none; }
   .dims .unit { font-size: 10.5px; color: var(--dim); }
-  .dimread.pinned { color: var(--accent); font-weight: 600; }
   canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   /* The overlay sits exactly on top of the view canvas and is transparent to
      pointer events: hit testing happens on #cv, which owns the gesture state, so
@@ -430,14 +387,12 @@
   }
   @media (max-width: 720px) {
     .legend { display: none; }
-    .vbtns { display: none; }
-    /* The size bar is 271 px of a 420 px bar, which pushed the primary action
-       off the edge. Wrap instead, and let the size bar take the whole first
-       row — it is the control people reach for on a phone. */
+    /* The stat now leads the bar on its own; at this width it takes the full
+       first row and the export sits under it, right-aligned. */
     .bar { flex-wrap: wrap; row-gap: 7px; min-height: 0; }
-    .sizebar { order: -1; flex: 1 0 100%; }
-    .stat { flex: 1 1 100%; }
-    /* The primary action lands alone on the third row, so push it to the same
+    .titleblock { flex: 1 0 100%; }
+    .stat { min-width: 0; }
+    /* The primary action lands alone on the second row, so push it to the same
        edge it sits on at every other width rather than leaving it stranded at
        the left under the status text. */
     button.btn.primary { margin-left: auto; }
@@ -711,30 +666,16 @@
 
   <main class="stage">
     <div class="bar">
-      <!-- The size is the one number you act on when printing, so it is set
-           apart from the diagnostics instead of being the boldest item in a
-           run-on status line. This is also the shrink/enlarge control. -->
-      <div class="sizebar" id="sizebar">
-        <button type="button" class="nudge" id="sizeDown" title="Shrink 1 mm (⌥←)">−</button>
-        <label class="sizefield">
-          <input type="number" id="targetWidth" min="5" max="300" step="0.5"
-                 inputmode="decimal" aria-label="Keychain width in millimetres">
-          <span class="unit">mm</span>
-        </label>
-        <button type="button" class="nudge" id="sizeUp" title="Enlarge 1 mm (⌥→)">+</button>
-        <span class="dimsep">×</span>
-        <span class="dimread" id="dimH"></span>
-        <span class="dimsep">×</span>
-        <span class="dimread" id="dimZ"></span>
+      <!-- What the piece is, and the file. The width used to live here as a
+           field, two − / + buttons and a pair of read-only dimensions, and the
+           camera as four view presets. Both moved out: the width is the guide
+           on the canvas, which is where the drag gesture already is, and the
+           camera is the canvas itself. What is left is one thing to read and
+           one thing to press. -->
+      <div class="titleblock">
+        <span class="stat" id="stat">loading…</span>
       </div>
-      <div class="stat" id="stat">loading…</div>
       <div class="spacer"></div>
-      <div class="vbtns">
-        <button id="btnIso" title="Reset the view">iso</button>
-        <button id="btnTop" title="Look straight down">top</button>
-        <button id="btnFront" title="Look from the front">front</button>
-        <button id="btnSpin" title="Turntable">spin</button>
-      </div>
       <!-- One export in the bar. 3MF is the format that carries the colours
            into the slicer, so it is the one every print needs; STL and OBJ are
            for the people who know they want them, and live in Advanced. Their

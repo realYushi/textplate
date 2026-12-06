@@ -191,27 +191,26 @@ slightly higher ambient so the underside of the plate does not go flat.
 - **Size on the canvas** — the preview draws a dimension guide: the width along
   the footprint's long edge and the depth along the short one, each a dashed
   line outside the silhouette with its measurement in a chip. Both ends of the
-  width line are grips (drag them to resize), and the same number can be typed
-  in the size bar. The guide uses the renderer's own projection — a second,
+  width line are grips (drag them to resize), and double-clicking the width chip
+  types an exact one. The guide uses the renderer's own projection — a second,
   plausible-looking projection would agree at the default angle and drift at
   others, which reads as "the handle is not where I grabbed it".
 - **All three dimensions, on the canvas and editable** — width, depth and
   thickness each get a dashed dimension line and a chip. Double-click any chip
-  (on the canvas, or the `20.4 mm` / `3.8 mm` readouts in the top bar) and type
-  an exact value; the other two follow, because they are measures of the same
-  uniformly scaled piece. The footprint rectangle is drawn as well — the width
-  line alone answers "how long is it", not "how much did the depth grow", which
-  is the actual question when scaling a flat part.
-- **Exact width** — the size bar takes a target width in millimetres and hits
-  it in both directions (`48` shrinks or grows the piece to exactly 48.0 mm),
-  with − / + buttons and `⌥←` / `⌥→` for whole-millimetre tuning. That is a
-  solve, not a scale factor: the plate is the text grown by the outline margin
-  and unioned with the lug, so width is affine in the type size rather than
-  proportional to it, and a plain ratio step converges only geometrically. Two
-  probe builds measure the slope and offset, one more lands on the target.
-  Height and thickness are shown next to it, read-only — they are consequences
-  of the design, not knobs. Moving the type-size slider releases the target,
-  because two handles on one number means one of them silently does nothing.
+  and type an exact value; the other two follow, because they are measures of
+  the same uniformly scaled piece. The footprint rectangle is drawn as well —
+  the width line alone answers "how long is it", not "how much did the depth
+  grow", which is the actual question when scaling a flat part.
+- **Exact width** — dragging a grip or typing into the width chip hits a target
+  in both directions (`48` shrinks or grows the piece to exactly 48.0 mm), and
+  `⌥←` / `⌥→` step it a whole millimetre at a time. That is a solve, not a scale
+  factor: the plate is the text grown by the outline margin and unioned with the
+  lug, so width is affine in the type size rather than proportional to it, and a
+  plain ratio step converges only geometrically. Two probe builds measure the
+  slope and offset, one more lands on the target. Height and thickness are
+  reported by their own chips — they are consequences of the design, not knobs.
+  Moving the type-size slider releases the target, because two handles on one
+  number means one of them silently does nothing.
 - **Build modes**
   - *Raised* — colour plate with the text standing proud (2 filaments).
   - *Engraved* — text cut into the plate; optional flush inlay in a second colour.
@@ -226,12 +225,12 @@ slightly higher ambient so the underside of the plate does not go flat.
 - **Magnet pockets** — 1–6 blind pockets on the underside (real holes in the
   bottom slab, so the model stays manifold).
 - **Live 3D preview** — left-drag orbits, **right-drag pans**, scroll zooms
-  (shift+scroll pans, for trackpads without a right button), turntable + `iso` /
-  `top` / `front` presets, double-click to reset. The plate outline is smoothed
-  so the text and icon read as one silhouette. Colour legend bottom-right,
-  warnings top-left. The auto-fit frames on the widest extent the model presents
-  at the current elevation *over every azimuth*, so turning holds the scale
-  perfectly still instead of pumping in and out as the silhouette narrows.
+  (shift+scroll pans, for trackpads without a right button), double-click empty
+  stage to reset the view. The plate outline is smoothed so the text and icon
+  read as one silhouette. Colour legend bottom-right, warnings top-left. The
+  auto-fit frames on the widest extent the model presents at the current
+  elevation *over every azimuth*, so turning holds the scale perfectly still
+  instead of pumping in and out as the silhouette narrows.
 
 ## Export
 
