@@ -85,6 +85,7 @@ const CORE_EXPORTS = [
   "iconSlots", "cleanIcons", "hasIcons", "ICON_SIDES", "foldLegacyIcon",
   "ICONS", "PLACEHOLDER_TEXT",
   "glyphRuns", "applyLigatures", "segmentEmoji", "hasEmoji",
+  "fromPython", "toPython", "looksLikePython",
 ];
 const coreSrc = core.replace(/^export\s+(function|const|class|let)/gm, "$1")
   + `\nwindow.keygenCore = { ${CORE_EXPORTS.join(", ")} };\n`;

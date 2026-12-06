@@ -17,6 +17,7 @@ import {
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, iconIsWord, hasEmoji,
   iconSlots, cleanIcons, foldLegacyIcon, hasIcons, ICON_SIDES,
   PLACEHOLDER_TEXT, autoFit,
+  fromPython, toPython, looksLikePython,
 } from "./core.js";
 import { ICON_GROUPS } from "./icons.js";
 
@@ -113,6 +114,24 @@ async function loadFont(name, url = FONT_DIR + (fontFiles[name] || "")) {
 const STORE_KEY = "keygen.cfg.v1";
 
 /**
+ * Merge a plain object over the defaults, keeping only keys of the right type.
+ *
+ * Shared by the boot path and by "Load config", because a file and a saved
+ * session are the same shape and two copies of this loop would drift: the
+ * version that forgot to run `migrateCfg` would drop a legacy `icon` pair.
+ */
+function mergeCfg(saved, base = DEFAULTS) {
+  if (!saved || typeof saved !== "object") return { ...base };
+  const out = { ...base };
+  for (const k of Object.keys(base)) {
+    if (!(k in saved)) continue;
+    if (typeof saved[k] !== typeof base[k]) continue;
+    out[k] = saved[k];
+  }
+  return migrateCfg(saved, out);
+}
+
+/**
  * Restore the last session.
  *
  * Only plain values are stored. A user-loaded font cannot be restored (the file
@@ -122,14 +141,7 @@ const STORE_KEY = "keygen.cfg.v1";
 function restoreCfg(base) {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch { /* private mode */ }
-  if (!saved || typeof saved !== "object") return { ...base };
-  const out = { ...base };
-  for (const k of Object.keys(base)) {
-    if (!(k in saved)) continue;
-    const want = typeof base[k];
-    if (typeof saved[k] !== want) continue;
-    out[k] = saved[k];
-  }
+  const out = mergeCfg(saved, base);
   // A saved config can name a font that is no longer offered — the emoji face
   // used to be selectable as "Emoji only", and earlier builds let you load your
   // own file under its filename. Neither appears in the picker any more, so
@@ -1299,6 +1311,9 @@ const initUI = () => {
   $("btn3mf").onclick = () => download("3mf");
   $("btnStl").onclick = () => download("stl");
   $("btnObj").onclick = () => download("obj");
+  $("btnCfgSave").onclick = saveCfg;
+  $("btnCfgLoad").onclick = () => $("cfgFile").click();
+  $("cfgFile").addEventListener("change", (e) => loadCfg(e.target.files && e.target.files[0]));
 
   updateModeHint();
   $("mode").addEventListener("click", updateModeHint);
@@ -2359,6 +2374,51 @@ function saveBlob(blob, name) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+}
+
+/* ------------------------------------------------------------ config file */
+
+/** Write the current design as the snake_case JSON the CLI reads. */
+function saveCfg() {
+  const stem = slug((cfg.name || cfg.text.split("\n")[0] || "keychain")) || "keychain";
+  const json = JSON.stringify(toPython(cfg), null, 2);
+  saveBlob(new Blob([json], { type: "application/json" }), `${stem}.json`);
+}
+
+/**
+ * Open a config and adopt it wholesale.
+ *
+ * Every control binds its value from `cfg` exactly once, at init, and there is
+ * no repaint-all to call afterwards. Rather than add one and keep it in step
+ * with forty controls forever, the imported config is written to the same
+ * localStorage slot a session already restores from and the page reloads. That
+ * reuses the boot path that is exercised on every single load, so a control
+ * that forgets to repaint cannot exist. The cost is a page reload, which on a
+ * local file is one paint.
+ *
+ * A malformed file never reaches the write, so it leaves the current design
+ * untouched instead of replacing it with defaults.
+ */
+function loadCfg(file) {
+  if (!file) return;
+  const sel = $("cfgFile");
+  file.text().then((text) => {
+    let data;
+    try { data = JSON.parse(text); } catch { throw new Error("that file is not JSON"); }
+    const notes = [];
+    // Two spellings, and they are NOT interchangeable for `ringSlot`: the CLI's
+    // ring_slot is a multiple of the hole, this app's is millimetres. Detect
+    // which side wrote the file before converting, or a 7 mm slot becomes 28.
+    const next = looksLikePython(data) ? fromPython(data, notes) : mergeCfg(data);
+    // No font check here: boot runs `restoreCfg` on what is written below, and
+    // that is where an unavailable face is snapped back. Checking twice would
+    // be two places to keep right.
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    if (notes.length) console.info("config import:", notes);
+    location.reload();
+  }).catch((err) => {
+    $("stat").textContent = "⚠️ " + err.message;
+  }).finally(() => { sel.value = ""; });
 }
 
 const slug = (s) =>

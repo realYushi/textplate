@@ -258,6 +258,25 @@ them.
 | 3MF | `*.3mf` | one object per colour + `Metadata/model_settings.config` (Bambu/Orca) |
 | STL | `*.stl` | all parts merged, binary STL, millimetres |
 | OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
+| Save config | `*.json` | the whole design, in the spelling `keygen make --config` reads |
+| Load config | any `*.json` | written here or by the CLI; replaces the current design |
+
+The two config buttons are the bridge to the Python CLI, which implements the
+same generator. **Save config** writes the design as the CLI's snake_case JSON,
+so `keygen make --config that.json` reproduces it. **Load config** takes either
+spelling: a file this app saved, or one the CLI wrote with
+`keygen config x.json --to-web`.
+
+`ring_slot` is not a plain rename between the two. The CLI stores it as a
+multiple of `ring_hole`; this app stores millimetres. `fromPython` / `toPython`
+in `core.js` convert it, and both files are read by spelling rather than by a
+version field, because a missed conversion would turn a 7 mm slot into 28 mm
+with no error.
+
+Loading reloads the page. Every control reads `cfg` once at init, and a reload
+re-runs that binding path instead of needing a repaint-all kept in step with
+forty controls. A file that fails to parse leaves the current design alone and
+says so in the status line.
 
 ## Develop
 
