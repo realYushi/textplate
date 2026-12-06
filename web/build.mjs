@@ -81,7 +81,7 @@ const CORE_EXPORTS = [
   "DEFAULTS", "buildModel", "extrudePart", "mergeMeshes", "prepareScene",
   "renderPreview", "screenGuide", "autoFit", "toBinarySTL", "toOBJ", "toMTL", "to3MF", "hexRgb",
   "groupRings", "triangulateGrouped", "offset", "boolOp", "bounds", "clean",
-  "dropPinholes", "shapeText", "makeIcon", "iconText", "scalePolys", "translate",
+  "dropPinholes", "shapeText", "makeIcon", "iconText", "iconIsWord", "scalePolys", "translate",
   "ICONS", "PLACEHOLDER_TEXT",
   "glyphRuns", "applyLigatures", "segmentEmoji", "hasEmoji",
 ];

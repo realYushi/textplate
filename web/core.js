@@ -694,9 +694,20 @@ export const ICONS = {};
 
 /* Every entry below is a legacy name -> glyph alias; the picker itself is
  * `ICON_GROUPS` in icons.js, baked from the font by _presets.mjs. These are kept
- * only so a config saved by an old build ("star", "heart") still resolves to
- * the emoji it meant, and so `iconText()` can fall back to a bare emoji.
- * New tiles go in _presets.mjs, not here. */
+ * so a config saved by an old build ("star", "heart") still resolves to the
+ * emoji it meant, and so `iconText()` can fall back to a bare emoji.
+ * New tiles go in _presets.mjs, not here.
+ *
+ * The Python CLI has its own icon set (procedural shapely shapes, `keygen
+ * icons`), and the two only overlapped by accident. A config written by
+ * `python -m keygen make --icon paw` says `"icon": "paw"`, and the web app had
+ * no alias for it, so `iconText()` returned the string "paw" and the font
+ * happily shaped the three LETTERS p-a-w into an icon band. Nothing failed: it
+ * built a keychain with the word "paw" squeezed beside the name. The six names
+ * below close that hole with the closest glyph that clears the 0.45 mm probe at
+ * the default size. They are not pixel-matches of the shapely shapes — a paw is
+ * a paw — but a config is now portable without changing the artwork system.
+ * `_test.mjs` asserts every Python name resolves to a glyph and prints. */
 ICONS.glyphs = {
   /* U+2665 (BLACK HEART SUIT) rather than U+2764. Noto Emoji's monochrome face
    * has no COLR/CPAL/SVG table, so it expresses colour where it needs to with a
@@ -710,6 +721,11 @@ ICONS.glyphs = {
   crown: "\u{1f451}", bolt: "\u26a1", rainbow: "\u{1f308}", clover: "\u{1f340}",
   bear: "\u{1f43b}", cat: "\u{1f431}", unicorn: "\u{1f984}", flower: "\u{1f33c}",
   cake: "\u{1f382}", gift: "\u{1f381}", party: "\u{1f389}", rocket: "\u{1f680}",
+  /* Python-only names, so its saved configs load here. `lightning` is the one
+   * the old web set already had as `bolt`; `crescent-star` is `moon` here, since
+   * the bundled face has no moon-with-star at printable weight. */
+  paw: "\u{1f43e}", circle: "\u26ab", note: "\u{1f3b5}", smile: "\u{1f600}",
+  sun: "\u2600\ufe0f", lightning: "\u26a1", "crescent-star": "\u{1f319}",
 };
 
 /**
@@ -742,6 +758,19 @@ export function makeIcon(icon, size, emojiFont = null) {
 export function iconText(icon) {
   if (!icon || icon === "none") return "";
   return ICONS.glyphs[icon] || icon;
+}
+
+/**
+ * True when an icon setting resolves to something the font will draw as letters.
+ *
+ * The field takes any text, so this must stay a warning rather than an error:
+ * typing letters is allowed, it just is not an icon. It is how a config from
+ * another tool ("paw", before it had an alias) ended up printing its own name.
+ */
+export function iconIsWord(icon) {
+  if (!icon || icon === "none" || ICONS.glyphs[icon]) return false;
+  const t = String(icon).trim();
+  return /[A-Za-z]/.test(t) && !hasEmoji(t);
 }
 
 /* ---------------------------------------------------------------- 4. build */
@@ -880,6 +909,12 @@ function buildOnce(cfg, font, opts = {}) {
   if (objK !== 1) c = scaleCfgLengths(c, objK);
   const text = (c.text ?? "").replace(/\s+$/, "");
   if (!text.trim()) throw new Error("text is empty");
+  // A word in the icon field is not an icon: it would be shaped as its own
+  // letters and printed beside the name. Warn rather than refuse, because the
+  // field legitimately takes any text and a user may be mid-edit.
+  if (!fast && iconIsWord(c.icon)) {
+    warn.push(`icon ${JSON.stringify(c.icon)} is not a known icon or emoji — the letters will be printed`);
+  }
 
   const sizes = c.sizeAuto ? [c.sizeLine1] : [c.sizeLine1, c.sizeLine2];
   // The union inside shapeText is the first big cost; let it run on simplified

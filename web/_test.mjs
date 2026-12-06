@@ -316,6 +316,53 @@ for (const [name, cfg] of Object.entries(cases)) {
   }
 }
 
+/* ---- icon names are portable between the Python CLI and the web app ----- */
+/**
+ * `python -m keygen make --icon paw` writes `"icon": "paw"` into its JSON, and
+ * the web app reads that file. Before these aliases existed, `iconText("paw")`
+ * returned the string unchanged and the font shaped the three letters, so the
+ * keychain came out with the word "paw" printed beside the name. Nothing
+ * errored, which is what made it worth a test rather than a comment.
+ *
+ * The Python list is read out of keygen/icons.py rather than copied here: a
+ * hand-maintained second copy is the same drift this guards against.
+ */
+{
+  const problems = [];
+  const pySrc = fs.readFileSync(path.join(here, "..", "keygen", "icons.py"), "utf8");
+  const block = pySrc.match(/^ICONS = \{([\s\S]*?)^\}/m);
+  const names = block
+    ? [...block[1].matchAll(/^\s*"([\w-]+)":/gm)].map((m) => m[1])
+    : [];
+  let n = 0;
+  for (const name of names) {
+    n++;
+    const glyph = core.iconText(name);
+    if (glyph === name) { problems.push(`${name} still resolves to its own letters`); continue; }
+    if (core.iconIsWord(name)) problems.push(`${name} treated as a word`);
+    try {
+      const polys = core.makeIcon(glyph, 16, core.ICONS._font);
+      if (!polys.length) problems.push(`${name} -> ${glyph} has no outline`);
+      // Same probe the app warns with: a Python name that lands on a glyph too
+      // thin to print is ported but useless.
+      if (!core.offset(polys, -0.225).length) problems.push(`${name} -> ${glyph} is under 0.45 mm`);
+    } catch (err) {
+      problems.push(`${name} -> ${glyph} threw: ${err.message}`);
+    }
+  }
+  if (n < 15) problems.push(`parsed only ${n} Python icon names — did the ICONS block move?`);
+  // And the other direction: a word that is NOT a known name must be flagged,
+  // or the guard above would be silently green for everything.
+  if (!core.iconIsWord("definitely-not-an-icon")) problems.push("unknown word not flagged as a word");
+  if (core.iconIsWord("\u{1f43e}")) problems.push("bare emoji flagged as a word");
+  if (problems.length) {
+    failures++;
+    console.log(`FAIL  icon names       ${problems.slice(0, 6).join("; ")}` + (problems.length > 6 ? ` (+${problems.length - 6} more)` : ""));
+  } else {
+    console.log(`PASS  icon names       ${n} Python icon names resolve to printable glyphs`);
+  }
+}
+
 /* ---- 3MF packaging: colours must reach the slicer palette ---------------- */
 {
   const model = core.buildModel({}, font, { emojiFont });

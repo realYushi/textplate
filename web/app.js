@@ -14,7 +14,7 @@
  */
 import {
   DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
-  toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, hasEmoji,
+  toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, iconIsWord, hasEmoji,
   PLACEHOLDER_TEXT, autoFit,
 } from "./core.js";
 import { ICON_GROUPS } from "./icons.js";

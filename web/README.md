@@ -19,6 +19,14 @@ This is the recommended way to use keygen — it is the fastest of the three
 front-ends (the Python GUI and CLI in `../keygen` do the same job with a more
 forgiving kernel, and are useful for batch runs).
 
+The two icon sets are different artwork, and that is fine: the Python CLI draws
+its icons procedurally with shapely, the web app shapes them from the bundled
+emoji font. What is not fine is a config that does not load, so every Python
+icon name (`paw`, `circle`, `note`, `smile`, `lightning`, `crescent-star` and
+the nine shared ones) has an alias to the closest printable glyph here. A name
+with no alias does not silently become its own letters — it prints them, and
+the warning bar says so.
+
 ## Simple and Advanced
 
 The panel opens in **Simple**: text, font, size, an emoji, an icon, the build

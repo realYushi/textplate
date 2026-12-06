@@ -63,7 +63,7 @@ class Config:
     icon: str = "none"
     icon_size: float = 16.0
     icon_color: str = "#FFFFFF"
-    icon_side: str = "left"  # left | right | inner-left | inner-right
+    icon_side: str = "left"  # left | right | top | bottom (inner-left/right accepted)
     icon_gap: float = 0.8
     icon_height: float = 0.8  # 0 = same as raise_height
 
