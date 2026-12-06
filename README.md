@@ -30,9 +30,16 @@ there is no OpenGL/rendering dependency.
 git clone …/keygen && cd keygen
 python3 -m venv .venv && .venv/bin/pip install numpy shapely freetype-py
 .venv/bin/python -m keygen make --text Hello -o out
+
+node web/build.mjs              # the browser app -> web/dist/keygen.html
+open web/dist/keygen.html
 ```
 
-Python 3.10+, no GUI toolkit needed.
+Python 3.10+, no GUI toolkit needed. Node is only needed for the browser app;
+`web/build.mjs` has no dependencies, so it needs no `npm install`.
+
+The browser app is not in the repository (`web/dist/` is generated, and 2.5 MB of
+inlined fonts does not belong in git) — build it once with the command above.
 
 ---
 

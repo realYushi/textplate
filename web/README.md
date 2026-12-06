@@ -263,7 +263,7 @@ them.
 
 ```bash
 python3 -m http.server 8777     # then open http://localhost:8777/index.html
-node _test.mjs                  # build 19 variants + 40 icons, assert watertight meshes
+node _test.mjs                  # build 22 variants + 40 icons, assert watertight meshes
 node build.mjs                  # regenerate dist/keygen.html
 node _presets.mjs               # regenerate icons.js after editing the palette
 ```
@@ -295,7 +295,7 @@ the generator.
 | File | Contents |
 | --- | --- |
 | `core.js` | Clipper bridge, text + emoji shaping, `simplifyPolys`, `weldContours`, `makeIcon` (emoji → outline), `buildModel`, `extrudePart`, STL/OBJ/3MF writers, `prepareScene` + canvas preview renderer |
-| `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads, font drag-and-drop |
+| `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads |
 | `_harness.mjs` | shared browser task space for visual checks — reuse it, do not create spaces per run (that leaked 3.5 GB of renderers once) |
 | `_presets.mjs` | bakes `icons.js` (the icon picker's outlines) out of the font, with the same probes the app uses |
 | `icons.js` | **generated** — `ICON_GROUPS`, one SVG path per palette tile |
