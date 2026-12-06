@@ -291,8 +291,23 @@ Two hosts are already set up and both serve the same bytes:
 
 | | URL | how |
 | --- | --- | --- |
-| GitHub Pages | **https://realyushi.github.io/textplate/** | `.github/workflows/pages.yml`, on every push to `main` |
-| Cloudflare | **https://textplate.yushi91.com/** | `cf deploy web/dist`, run by hand |
+| GitHub Pages (preferred) | **https://realyushi.github.io/textplate/** | `.github/workflows/pages.yml`, automatic on every push to `main` |
+| Cloudflare Workers | **https://textplate.yushi91.com/** | `cf deploy web/dist`, run by hand |
+
+Only the Pages URL is guaranteed current. The Worker is a manual deploy, so it
+lags until someone runs that command. Both serve identical bytes when they are
+in step (verified by `shasum` on the fetched HTML).
+
+Cloudflare **Pages** is not the Cloudflare half here. It is an assets-only
+**Worker** with `domains: ["textplate.yushi91.com"]` in
+`cloudflare.config.ts`. `cf pages deploy` refuses outright — "Legacy Pages is
+not supported in 'cf'" — and a Pages project would be a third copy of the same
+file to keep current.
+
+Workers Builds (Cloudflare's own git-connected CI) cannot drive this either: it
+fails with "unable to verify Worker" because an asset-only Worker has no script
+for the build runner to find. So the Cloudflare side is either a manual
+`cf deploy` or a step added to the GitHub workflow.
 
 There is nothing to host but one file. The app has no server-side code, no API
 calls, no cookies, and no build step on the host; the only browser storage it

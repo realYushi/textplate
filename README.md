@@ -51,20 +51,26 @@ Live at **https://realyushi.github.io/textplate/**, published by
 runs the watertight-mesh test against the artefact it just built, and publishes
 `web/dist/`. No `npm install`, no lockfile, no secrets.
 
-Also at **https://textplate.yushi91.com/**: the same bytes as an assets-only
-Cloudflare Worker, deployed with `cf deploy web/dist`.
+Also at **https://textplate.yushi91.com/**: the same bytes, as an assets-only
+Cloudflare Worker. This one is **not** on a hook — it is `cf deploy web/dist`
+run by hand, so it only moves when someone runs it. Prefer the GitHub Pages URL
+if you want the newest build.
+
+Cloudflare Pages is not used. `cf pages deploy` refuses ("Legacy Pages is not
+supported in 'cf'"), and the Worker already serves the domain, so a Pages
+project would be a second deployment path to keep in step for no gain.
 
 To host it somewhere else instead, upload `web/dist/` to any static host. The
 build writes both `textplate.html` and `index.html`, so a host that serves
 `index.html` by default needs no routing rules:
 
 ```bash
-npx wrangler pages deploy web/dist    # Cloudflare Pages
+npx wrangler pages deploy web/dist    # any static host, e.g. Cloudflare Pages
 ```
 
 There is no server-side code and no API: the only thing the app stores is the
-current design, in the visitor's own `localStorage`. Cloudflare Pages, GitHub
-Pages, Netlify, S3, or `python3 -m http.server` all work the same way. See
+current design, in the visitor's own `localStorage`. GitHub Pages, Cloudflare
+Workers, Netlify, S3, or `python3 -m http.server` all work the same way. See
 [`web/README.md`](web/README.md#hosting) for the size and compression numbers.
 
 ---
