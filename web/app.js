@@ -17,6 +17,7 @@ import {
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, hasEmoji,
   PLACEHOLDER_TEXT, autoFit,
 } from "./core.js";
+import { ICON_GROUPS } from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
 const FONT_DIR = "fonts/";
@@ -563,24 +564,156 @@ const bindText = (id, key) => {
 /* ----------------------------------------------------------- emoji picker */
 
 /**
- * A small insert-as-you-go palette. Picking from the OS emoji keyboard works
- * too, but a keychain is usually designed on a desktop, where that thing is
- * buried — and a text box cannot show what the font will actually resolve.
- * Insertion happens at the caret so it composes with typing.
+ * The tile grid. Clicking a tile is exactly the same operation as typing into
+ * the field: it sets the icon, so there is only one code path to reason about
+ * (and one place the model can disagree with what a tile shows).
+ *
+ * Tiles are inline SVG from baked outlines rather than emoji characters. The
+ * platform's colour emoji font would draw 🌈 in full colour while the keychain
+ * prints the monochrome Noto Emoji outline — the tile has to be the outline, and
+ * then it may as well be the outline the model uses, which is what makes them
+ * cheap: no emoji font is loaded until the build needs it.
  */
+function buildIconPicker() {
+  const wrap = $("iconpick");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  for (const group of ICON_GROUPS) {
+    const row = document.createElement("div");
+    row.className = "iconrow";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", group.name);
+    for (const item of group.items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.tabIndex = -1;            // roving: setPickerStop promotes one
+      b.dataset.icon = item.icon;
+      b.title = item.label;
+      b.setAttribute("aria-label", item.label);
+      b.setAttribute("aria-pressed", "false");
+      // path data is generated from the font, not user input
+      b.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${item.d}"/></svg>`;
+      b.onclick = () => {
+        // A second click on the painted tile clears it, so the common undo does
+        // not require moving the pointer to the small × on the other side.
+        // Compare the resolved glyph, for the same reason syncIconPick does:
+        // the default config stores the alias "heart", not the ♥ the tile holds.
+        const on = !!cfg.icon && cfg.icon !== "none" && sameGlyph(iconText(cfg.icon), item.icon);
+        setIconText(on ? "" : item.icon);
+      };
+      row.append(b);
+    }
+    wrap.append(row);
+  }
+  setPickerStop(null);
+  // Arrow keys move inside the grid, so 40 tiles cost ONE tab stop. Without
+  // this the picker is more than half the tab stops in the app (40 of 79) and
+  // every keyboard user pays for them on the way to the Build buttons. Same
+  // roving-tabindex pattern the tabs use, for the same reason.
+  wrap.addEventListener("keydown", (e) => {
+    const rows = [...wrap.querySelectorAll(".iconrow")]
+      .map((r) => [...r.querySelectorAll("button[data-icon]")]);
+    const at = rows.findIndex((r) => r.includes(document.activeElement));
+    if (at < 0) return;
+    const col = rows[at].indexOf(document.activeElement);
+    let next = null;
+    const step = (dr) => {
+      const r = rows[at + dr];
+      // Columns can differ between groups once the palette grows, so clamp to
+      // the target row rather than assuming every row is 8 wide.
+      return r ? r[Math.min(col, r.length - 1)] : null;
+    };
+    if (e.key === "ArrowRight") next = rows[at][col + 1] || null;
+    else if (e.key === "ArrowLeft") next = rows[at][col - 1] || null;
+    else if (e.key === "ArrowDown") next = step(1);
+    else if (e.key === "ArrowUp") next = step(-1);
+    else if (e.key === "Home") next = rows[at][0];
+    else if (e.key === "End") next = rows[at][rows[at].length - 1];
+    if (!next) return;
+    e.preventDefault();
+    setPickerStop(next);
+    next.focus();
+  });
+}
+
+/**
+ * Make one tile the grid's tab stop; every other is skipped.
+ *
+ * `null` promotes the first tile, which is right at build time. Later calls
+ * pass the painted tile, so tabbing back into the grid lands on what you chose
+ * rather than at the top again.
+ */
+function setPickerStop(btn) {
+  const wrap = $("iconpick");
+  if (!wrap) return;
+  const all = [...wrap.querySelectorAll("button[data-icon]")];
+  if (!all.length) return;
+  const target = btn && all.includes(btn) ? btn : all[0];
+  for (const b of all) b.tabIndex = b === target ? 0 : -1;
+}
+
+/**
+ * Two emoji spellings the font draws as the same glyph.
+ *
+ * `☀` and `☀️` differ only by U+FE0F (emoji presentation) and build byte-identical
+ * outlines — verified: both are 870 points in 10 rings at 11 mm. Matching on the
+ * raw string left the sun tile dark while the sun printed, so the tile is matched
+ * on what it DRAWS, which is the whole promise of the grid.
+ */
+const sameGlyph = (a, b) =>
+  a.replace(/[\uFE0E\uFE0F]/g, "") === b.replace(/[\uFE0E\uFE0F]/g, "");
+
+/**
+ * Set the icon from an emoji (a tile, a paste, or the system picker) and keep
+ * the field, the clear button and the pressed tile in step with it.
+ *
+ * The field is the single source of truth: it is what gets typed into, so every
+ * other surface paints from it rather than storing the icon twice.
+ */
+function setIconText(emoji) {
+  const field = $("icontext");
+  const v = (emoji || "").trim();
+  if (field) field.value = v;
+  setIcon(v);                 // setIcon repaints the grid and the clear button
+}
+
+/** Paint which tile is current, and name it in the field's label. */
+function syncIconPick() {
+  const wrap = $("iconpick");
+  const glyph = cfg.icon && cfg.icon !== "none" ? iconText(cfg.icon) : "";
+  if (wrap) {
+    let label = "";
+    for (const b of wrap.querySelectorAll("button[data-icon]")) {
+      // Compare the RESOLVED glyph, not the stored value: a default or a saved
+      // config can name a legacy alias ("heart"), and matching the raw string
+      // left the field showing ♥ with no tile painted.
+      const on = sameGlyph(b.dataset.icon, glyph);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      if (on) { label = b.title; setPickerStop(b); }
+    }
+    // The name is what makes the grid usable at a glance: the printed shape is
+    // a ~3 mm mark on a keychain, and "is that a fox or a cat?" is answered by
+    // the word, not by squinting at the outline.
+    const name = $("iconname");
+    if (name) name.textContent = label || (glyph ? glyph : "none");
+  }
+  const clear = $("iconclear");
+  if (clear) clear.hidden = !glyph;
+}
+
 /**
  * Set the icon from a pasted emoji.
  *
- * There is deliberately no built-in icon set and no emoji grid here. Every
- * platform already ships an emoji picker (Ctrl+Cmd+Space on macOS, Win+. on
- * Windows), emojipedia is one link away for browsing, and a hand-maintained
- * grid could only ever offer a fraction of the 3781 sequences the bundled font
- * can draw. A text field accepts all of them, including ones a grid would have
- * needed code to know about.
+ * Any emoji the bundled font resolves is accepted — the grid is a shortcut, not
+ * a whitelist. The field is deliberately not normalised: an unsupported
+ * sequence builds nothing and the model says so, which is more honest than
+ * silently dropping part of what was typed.
  */
 function setIcon(v) {
   cfg.icon = (v || "").trim() || "none";
   syncIconDependent();
+  syncIconPick();
   scheduleBuild(false, 0);
 }
 
@@ -995,32 +1128,31 @@ const initUI = () => {
   bindSeg("align", "align");
   bindCheck("uppercase", "uppercase");
 
-  // The icon is one text field. Typing or pasting an emoji sets it; the clear
-  // button appears only when there is something to clear.
+  // The icon is a text field plus a preset grid. Typing or pasting an emoji sets
+  // it; a tile sets the same value; the clear button appears only when there is
+  // something to clear.
   const iconText_ = $("icontext");
-  const iconClear = $("iconclear");
+  buildIconPicker();
   if (iconText_) {
     // Show the RESOLVED glyph: an older saved config or the default carries the
     // preset name ("heart"), and showing that word in an emoji field would look
     // like the field was broken rather than showing the ♥ it actually draws.
     iconText_.value = cfg.icon && cfg.icon !== "none" ? iconText(cfg.icon) : "";
-    const syncClear = () => { if (iconClear) iconClear.hidden = !iconText_.value.trim(); };
-    syncClear();
     iconText_.addEventListener("input", () => {
       setIcon(iconText_.value);
-      syncClear();
     });
     // `change` is what runs the full build with the thin-stroke probes.
     iconText_.addEventListener("change", () => { interacting = false; scheduleBuild(false, 0); });
   }
-  if (iconClear) {
-    iconClear.onclick = () => {
-      if (iconText_) iconText_.value = "";
-      iconClear.hidden = true;
-      setIcon("");
+  // The × and the tiles both route through setIconText so the field, the tiles
+  // and the model cannot end up disagreeing about what the icon is.
+  if ($("iconclear")) {
+    $("iconclear").onclick = () => {
+      setIconText("");
       if (iconText_) iconText_.focus();
     };
   }
+  syncIconPick();
   bindRange("iconSize", "iconSize", (v) => v.toFixed(1) + " mm");
   bindSelect("iconSide", "iconSide");
   syncIconDependent();

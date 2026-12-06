@@ -8,6 +8,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -175,6 +176,143 @@ for (const [name, cfg] of Object.entries(cases)) {
     console.log("FAIL  keyring ear        " + problems.join("; "));
   } else {
     console.log("PASS  keyring ear        attached and symmetric on all 3 sides x 3 styles");
+  }
+}
+
+/* ---- icon picker: tiles must be the shapes the model prints ------------- */
+/**
+ * The grid is baked from the font (icons.js, via _presets.mjs), which means it
+ * can silently drift: change the font, or the weld, and every tile keeps
+ * showing the outline it was generated from while the keychain prints
+ * something else. That is precisely the class of bug this picker exists to
+ * avoid, so it gets asserted rather than trusted.
+ *
+ * Three properties, each of which was a real failure mode:
+ *   1. every tile still LOOKS like makeIcon()'s outline — compared by
+ *      rasterising both and intersecting, not by area sums. Ring winding is not
+ *      preserved through the bake (the y flip in the tile transform reverses
+ *      it, so a correct tile sums to a negative area), and a signed sum also
+ *      cannot see holes that moved; sampling coverage can see both;
+ *   2. every tile clears the 0.45 mm thin-feature warning at the default icon
+ *      size — a tile that warns the moment it is clicked is a trap;
+ *   3. every tile builds a watertight model.
+ */
+{
+  // Staleness first, and out of process: the generator is the only thing that
+  // knows how to rebuild the grid, so asking it is cheaper and truer than
+  // duplicating the bake here. Without this, adding a tile to GROUPS and
+  // forgetting `node _presets.mjs` would pass every check below — the tiles
+  // that exist are all still correct, there are just fewer of them than the
+  // source says.
+  const problems = [];
+  try {
+    execFileSync(process.execPath, [path.join(here, "_presets.mjs"), "--check"], { stdio: "pipe" });
+  } catch (err) {
+    const said = String(err.stderr || err.stdout || err.message).trim();
+    problems.push(said.split("\n").pop() || "icons.js is stale");
+  }
+  const { ICON_GROUPS } = await import("./icons.js");
+  const seen = new Set();
+  let tiles = 0, worstMatch = 1;
+  /** Outline -> rings of (x, y) pairs mapped into a shared 0..100 box. */
+  const boxed = (polys) => {
+    const bb = core.bounds(polys);
+    const s = 100 / Math.max(bb.w, bb.h);
+    return core.flattenGroups(polys).map((r) => r.map(([x, y]) => [(x - bb.x0) * s, (bb.y1 - y) * s]));
+  };
+  const parsePath = (d) => d.split("Z").filter((s) => s.trim()).map((chunk) => {
+    const nums = chunk.match(/-?\d+(?:\.\d+)?/g) || [];
+    const ring = [];
+    for (let i = 0; i + 1 < nums.length; i += 2) ring.push([+nums[i], +nums[i + 1]]);
+    return ring;
+  }).filter((r) => r.length > 2);
+  /**
+   * Rasterise the rings into a GxG mask under the NONZERO rule — the rule the
+   * picker renders with. Scanline rather than point-in-polygon per pixel: it is
+   * the same result for a few thousand crossings instead of millions.
+   */
+  const mask = (rings, G = 56) => {
+    const px = new Uint8Array(G * G);
+    const x = [];
+    for (let j = 0; j < G; j++) {
+      const py = (j + 0.5) * 100 / G;
+      x.length = 0;
+      for (const r of rings) {
+        for (let i = 0; i < r.length; i++) {
+          const [x1, y1] = r[i], [x2, y2] = r[(i + 1) % r.length];
+          if (y1 <= py && py < y2) x.push([x1 + (py - y1) * (x2 - x1) / (y2 - y1), 1]);
+          else if (y2 <= py && py < y1) x.push([x1 + (py - y1) * (x2 - x1) / (y2 - y1), -1]);
+        }
+      }
+      x.sort((a, b) => a[0] - b[0]);
+      let wind = 0;
+      for (let k = 0; k + 1 < x.length; k++) {
+        wind += x[k][1];
+        if (wind === 0) continue;
+        // Span [x[k], x[k+1]) is inside; fill the pixel columns whose centres it covers.
+        const from = Math.ceil(x[k][0] * G / 100 - 0.5), to = Math.ceil(x[k + 1][0] * G / 100 - 0.5);
+        for (let i = Math.max(0, from); i < Math.min(G, to); i++) px[j * G + i] = 1;
+      }
+    }
+    return px;
+  };
+  /** Intersection over union of two masks: 1 = identical picture. */
+  const iou = (a, b) => {
+    let both = 0, either = 0;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] & b[i]) both++;
+      if (a[i] | b[i]) either++;
+    }
+    return either ? both / either : 1;
+  };
+  for (const group of ICON_GROUPS) {
+    for (const item of group.items) {
+      tiles++;
+      if (seen.has(item.icon)) problems.push(`duplicate tile ${item.icon}`);
+      seen.add(item.icon);
+      if (!item.label) problems.push(`${item.icon} has no label`);
+      try {
+        const polys = core.makeIcon(item.icon, 11, emojiFont);
+        // 1. same picture, by overlap. Measured on the real grid: every tile
+        //    scores 0.92-0.99 against its own outline, while the closest
+        //    *wrong* pair (a 🌟 tile against an ✨ outline) scores 0.07 — so
+        //    this threshold catches a swapped or stale outline with room to
+        //    spare. (🐱 and 🐶 swapped by hand was verified to fail at 0.21.)
+        const i = iou(mask(boxed(polys)), mask(parsePath(item.d)));
+        worstMatch = Math.min(worstMatch, i);
+        if (i < 0.85) {
+          problems.push(`${item.icon} tile overlaps its outline only ${(i * 100).toFixed(0)}%`);
+        }
+        // 2. printable at the default size (same probe buildModel warns with)
+        if (!core.offset(polys, -0.225).length) {
+          problems.push(`${item.icon} ${item.label} warns at the default 11 mm`);
+        }
+        // 3. and it actually builds into closed solids
+        const model = core.buildModel({ icon: item.icon }, font, { emojiFont });
+        const closed = model.parts.every((p) => {
+          const mesh = core.extrudePart(p);
+          const edges = new Map();
+          for (const t of mesh.tris) {
+            for (let i = 0; i < 3; i++) {
+              const a = t[i], b = t[(i + 1) % 3];
+              const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+              edges.set(key, (edges.get(key) || 0) + 1);
+            }
+          }
+          return [...edges.values()].every((n) => n === 2);
+        });
+        if (!closed) problems.push(`${item.icon} ${item.label} is not watertight`);
+      } catch (err) {
+        problems.push(`${item.icon} threw: ${err.message}`);
+      }
+    }
+  }
+  if (tiles < 24) problems.push(`only ${tiles} tiles — the grid lost most of its content`);
+  if (problems.length) {
+    failures++;
+    console.log(`FAIL  icon picker       ${problems.slice(0, 6).join("; ")}` + (problems.length > 6 ? ` (+${problems.length - 6} more)` : ""));
+  } else {
+    console.log(`PASS  icon picker       ${tiles} tiles match the printed outline (worst overlap ${(worstMatch * 100).toFixed(0)}%), all printable and watertight`);
   }
 }
 

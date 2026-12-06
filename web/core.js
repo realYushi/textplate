@@ -699,31 +699,11 @@ export function bendToArc(contours, deg) {
  */
 export const ICONS = {};
 
-/** Presets offered as tiles in the picker. Any other emoji works by typing. */
-/* Chosen for bold silhouettes: an icon is small, and line-art emoji with
- * hairlines print badly. The figure beside each is the thinnest stroke at the
- * default 11 mm icon, measured by running buildModel and reading its own
- * erosion probe — `chunky` means it never trips the 0.45 mm warning at all.
- * `star` is the only preset that warns at the default size. */
-ICONS.presets = [
-  "heart",    // chunky
-  "star",     // 0.44 mm — the only preset that warns at the default 11 mm
-  "sparkle",  // 0.68
-  "moon",     // 0.59
-  "crown",    // chunky
-  "bolt",     // 0.62
-  "rainbow",  // 0.60
-  "clover",   // chunky
-  "bear",     // chunky
-  "cat",      // chunky
-  "unicorn",  // chunky
-  "flower",   // 0.55
-  "cake",     // chunky
-  "gift",     // chunky
-  "party",    // 0.72
-  "rocket",   // chunky
-];
-
+/* Every entry below is a legacy name -> glyph alias; the picker itself is
+ * `ICON_GROUPS` in icons.js, baked from the font by _presets.mjs. These are kept
+ * only so a config saved by an old build ("star", "heart") still resolves to
+ * the emoji it meant, and so `iconText()` can fall back to a bare emoji.
+ * New tiles go in _presets.mjs, not here. */
 ICONS.glyphs = {
   /* U+2665 (BLACK HEART SUIT) rather than U+2764. Noto Emoji's monochrome face
    * has no COLR/CPAL/SVG table, so it expresses colour where it needs to with a
@@ -733,7 +713,7 @@ ICONS.glyphs = {
    * Checked across the whole emoji block with a hatch signature (>1 hole over
    * 45% of the exterior, plus >=3 slivers of aspect >=4:1): 86 of 3520 glyphs
    * hatch, and no preset besides `heart` is among them. */
-  heart: "\u2665", star: "\u2b50", sparkle: "\u2728", moon: "\u{1f319}",
+  heart: "\u2665", star: "\u{1f31f}", sparkle: "\u2728", moon: "\u{1f319}",
   crown: "\u{1f451}", bolt: "\u26a1", rainbow: "\u{1f308}", clover: "\u{1f340}",
   bear: "\u{1f43b}", cat: "\u{1f431}", unicorn: "\u{1f984}", flower: "\u{1f33c}",
   cake: "\u{1f382}", gift: "\u{1f381}", party: "\u{1f389}", rocket: "\u{1f680}",

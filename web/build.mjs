@@ -15,6 +15,7 @@ const read = (p) => fs.readFileSync(path.join(here, p), "utf8");
 const html = read("index.html");
 const core = read("core.js");
 const app = read("app.js");
+const icons = read("icons.js");
 
 /* ---- fonts -> data URLs, keyed by the names app.js asks for ---- */
 /*
@@ -99,6 +100,10 @@ const appSrc = app
     if (missing.length) throw new Error(`app.js imports non-exported: ${missing.join(", ")}`);
     return `const { ${clean.join(", ")} } = window.keygenCore;`;
   })
+  // icons.js is a plain data module with one binding; inlining it costs less
+  // than a second global, and there is nothing in it that needs a scope.
+  .replace(/import\s*\{\s*ICON_GROUPS\s*\}\s*from\s*["']\.\/icons\.js["'];?/,
+    () => icons.replace(/^export\s+/gm, ""))
   .replace(/const FONT_DIR = "fonts\/";\s*\n/, "")
   .replace(/const fontFiles = \{[^}]*\};/s,
     "const fontFiles = " + JSON.stringify(fontMap) + ";")

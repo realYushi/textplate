@@ -123,9 +123,38 @@
   .modeseg button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   body.adv .brand div:first-of-type span { display: none; }
 
-  /* ------------------------------------------------------- icon text field
-   * One text box replaced the palette and the icon grid: any pasted emoji is
-   * accepted, so there is nothing to keep in sync with the font. */
+  /* ---------------------------------------------------------- icon picker
+   * A grid of baked outlines. Not a CSS emoji grid: the bundled Noto Emoji is
+   * line art, and every platform would otherwise draw these tiles in its own
+   * colour emoji font — so the picker showed a rainbow 🌈 and the keychain came
+   * out as an outline of one. The tiles draw the SAME path the model extrudes
+   * (see _presets.mjs), which is also why they need no font at all and can paint
+   * before the 0.9 MB emoji face is inflated. */
+  /* One row per theme (they are 8 wide, so a group IS a row). Wrapping each
+   * group in its own grid rather than one 40-cell grid gives screen readers a
+   * named "group" boundary between themes — adjacent groups are otherwise a
+   * run of 40 identical buttons with no hint that the subject changed. */
+  .iconpick { margin: 0 0 10px; }
+  /* Capped, because below 880 px the panel goes full-width and 8 columns of
+   * 1fr turned each tile into a 100 px square — a picker that filled the whole
+   * screen for forty 3 mm shapes. The cap keeps the grid the same visual weight
+   * as the text field it sits under, and the 8-column rows still mean a group is
+   * a row. */
+  .iconrow { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px;
+    max-width: 406px; }
+  .iconrow + .iconrow { margin-top: 6px; }
+  .iconpick button {
+    aspect-ratio: 1; display: grid; place-items: center; padding: 5px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    cursor: pointer; color: var(--fg);
+    transition: border-color .12s, background .12s, color .12s, transform .08s;
+  }
+  .iconpick button svg { width: 100%; height: 100%; display: block; }
+  .iconpick button svg path { fill: currentColor; }
+  .iconpick button:hover { border-color: var(--line2); background: var(--panel3); }
+  .iconpick button:active { transform: scale(.93); }
+  .iconpick button.on { border-color: var(--accent); background: var(--iconon); color: var(--accent); }
+  .iconpick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .inputrow { display: flex; gap: 6px; align-items: center; }
   .inputrow input[type="text"] { flex: 1; min-width: 0; }
   .clearbtn {
@@ -138,7 +167,6 @@
   .note a { color: var(--accent); text-decoration: none; border-bottom: 1px solid transparent; }
   .note a:hover { border-bottom-color: currentColor; }
 
-  /* "as icon" mode: the palette stops looking like a text tool */
   @keyframes fade { from { opacity: .5; transform: translateY(-2px); } }
 
   label.row { display: block; margin: 0 0 12px; }
@@ -249,10 +277,7 @@
   .swbtn[data-dark="1"].on::after { color: #fff; }
   .swbtn[data-dark="0"].on::after { color: #111; }
 
-  /* ---------------- icon picker ---------------- */
-  /* Hidden from view, still focusable and still the element the user activates
-     through the button; `position:absolute` keeps it out of the grid flow. */
-
+  /* ---------------- notes and dividers ---------------- */
   .divider { border: 0; border-top: 1px solid var(--line); margin: 4px 0 13px; }
   .note { color: var(--dim2); font-size: 11.5px; margin: -5px 0 12px; line-height: 1.4; }
 
@@ -543,22 +568,23 @@
         <label class="chk" id="uppercasewrap" data-adv><input type="checkbox" id="uppercase"> UPPERCASE</label>
 
         <hr class="sep">
-        <!-- No built-in emoji picker. The OS picker is already on every
-             platform (Ctrl+Cmd+Space on macOS, Win+. on Windows), emojipedia
-             is one click away for browsing, and a hand-maintained grid could
-             only ever show a fraction of what the font can draw. A plain text
-             box accepts every one of the 3781 sequences, including the ones
-             the palette never had. -->
-        <label class="row"><span>Icon</span>
+        <!-- A preset grid AND a free-text field, because they answer different
+             needs: 40 tiles cover the common cases in one click and show what
+             the shape will actually be, and the field still takes every one of
+             the 3781 sequences the font can draw (family emoji, flags, skin
+             tones) for the cases a curated grid cannot anticipate. The two are
+             one control with one destination — the grid writes into the field
+             — so there is never a question of where a tap goes. -->
+        <label class="row"><span>Icon <em id="iconname"></em></span>
           <div class="inputrow">
-            <input type="text" id="icontext" placeholder="paste an emoji, or leave empty"
+            <input type="text" id="icontext" placeholder="pick one below, or paste any emoji"
                    maxlength="24" spellcheck="false" autocomplete="off">
             <button type="button" class="clearbtn" id="iconclear" title="Remove the icon" hidden>&#215;</button>
           </div>
         </label>
+        <div class="iconpick" id="iconpick" role="group" aria-label="Icon presets"></div>
         <p class="note">
-          Any emoji works — <a href="https://emojipedia.org" target="_blank" rel="noopener noreferrer">browse emojipedia</a>
-          and copy one, or use your system picker.
+          Something else? Paste any emoji — a family and a flag work too, or <a href="https://emojipedia.org" target="_blank" rel="noopener noreferrer">browse emojipedia</a>.
         </p>
         <div id="iconopts" data-adv>
           <div class="row2">

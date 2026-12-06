@@ -12,7 +12,7 @@ xdg-open dist/keygen.html        # Linux
 start dist\keygen.html           # Windows
 ```
 
-`dist/keygen.html` (~1.75 MB) is the whole app. Double-clicking works; there is
+`dist/keygen.html` (~2.5 MB) is the whole app. Double-clicking works; there is
 nothing to start and nothing to install. It also runs from a USB stick.
 
 This is the recommended way to use keygen — it is the fastest of the three
@@ -37,15 +37,35 @@ Advanced. The choice is remembered between visits.
 
 ## Emoji and icons
 
-There is no built-in picker. Emoji go straight into the text box — from the
-system picker (Ctrl+Cmd+Space on macOS, Win+. on Windows) or by pasting — and
-the **Icon** field takes any single emoji the same way. [emojipedia.org](https://emojipedia.org)
+Emoji go straight into the text box — from the system picker (Ctrl+Cmd+Space on
+macOS, Win+. on Windows) or by pasting. The **Icon** field takes one emoji the
+same way, and offers a 40-tile palette under it for the ones worth reaching
+without leaving the app.
+
+The palette is 40 baked outlines in 5 themed rows (faces, symbols, animals,
+things, nature), not a grid of emoji characters. That distinction is the whole
+design: the tiles draw the *outline the model prints*, so a tile cannot promise
+a shape the keychain does not make. The platform colour-emoji font paints `🌈`
+in colour while the bundled Noto Emoji draws a line-art arc — a character tile
+would have shown a rainbow and printed an outline. Baking also means the grid
+paints instantly, before the 0.9 MB emoji face is inflated, and clicking a
+selected tile clears it, so the field and the grid stay one value.
+
+The grid is one tab stop, not forty: arrows move between tiles, Home/End jump to
+the ends of a row, and tabbing back in lands on the tile you last chose. A tile
+lights up for the glyph the field *draws*, so `☀` and `☀️` (the same outline, one
+variation selector apart) both light the sun tile.
+
+Every tile clears the app's own 0.45 mm thin-feature probe at the default 11 mm
+icon; `_presets.mjs` measures each one and refuses to write a grid containing a
+tile that would warn the moment you clicked it. (That is why the star is `🌟`
+and not `⭐`: the five-point star is 0.44 mm at 11 mm and warns.) Anything not
+in the grid is still one paste away, and [emojipedia.org](https://emojipedia.org)
 is linked under the field for browsing.
 
 The bundled font resolves all 3781 fully-qualified sequences, so anything you
-can copy is something the model can print; a hand-maintained grid could only
-ever have offered a fraction of that, and two adjacent grids with different
-destinations is what made the old panel confusing. All **3781 fully-qualified sequences**
+can copy is something the model can print; a 40-tile grid is a shortcut, not a
+whitelist. All **3781 fully-qualified sequences**
 in Unicode 16.0 render (verified against `emoji-test.txt`): ZWJ families, flags,
 keycaps, skin tones and hair variants all resolve to the single glyph the font
 intends, so `👨‍👩‍👧` is one shape rather than five people in a row.
@@ -74,11 +94,18 @@ The font is stored deflated (`data:font/ttf;deflate;base64,`) and inflated on
 first use, which keeps it at 0.78 MB of the bundle instead of 2.6 MB.
 
 Icons use the same font, so the same caveat applies — measured stroke width at
-an 11 mm icon: `🐻` 4.63 mm, `🦄` 3.21 mm, `👑` 2.55 mm, `🎂` 2.23 mm (solid);
-`🐱` 1.19, `🍀` 0.92, `🎁` 0.86, `🚀` 1.84, `🎉` 0.69, `✳️` 0.66, `⚡` 0.63,
-`❤️` 0.62, `🌸` 0.62, `🌙` 0.59, `🌈` 0.57, `⭐` 0.44 mm (line work). The icon
-presets are ordered bold-first for this reason, and the app warns when the
-chosen icon's thinnest stroke drops under 0.45 mm.
+an 11 mm icon: `🐻` 4.62 mm, `🦄` 3.21, `👑` 2.55, `🎂` 2.23, `🐱` 1.19,
+`🐙` 0.95, `🍀` 0.92, `🌟` 0.90, `❄️` 0.87, `🎁` 0.86, `🎉` 0.69, `💎` 0.68,
+`✨` 0.66, `⚡` 0.63, `☀️` 0.61, `🌙` 0.59, `🌈` 0.57 mm. The palette is
+curated into that band on purpose, and the app warns whenever the chosen icon's
+thinnest stroke drops under 0.45 mm — `⭐` at 0.44 mm is the obvious candidate
+the grid leaves out.
+
+`♥` rather than `❤️` for the heart: the emoji-presentation heart is drawn with
+hatching — eight thin vertical slivers laid over the body — which reads as
+stripes on a printed keychain and as a solid blob at 16 px. The
+text-presentation heart is one plain contour. (The hatch is how Noto Emoji
+expresses colour in a monochrome face; 86 of 3520 glyphs use it.)
 
 ## Theme
 
@@ -181,10 +208,11 @@ slightly higher ambient so the underside of the plate does not go flat.
   - *Raised* — colour plate with the text standing proud (2 filaments).
   - *Engraved* — text cut into the plate; optional flush inlay in a second colour.
   - *No plate* — just the text outline as a solid.
-- **Icons are emoji** — a 16-tile palette of bold presets, or type *any* emoji
-  into the box next to it. There is no separate icon artwork to maintain: the
-  tile preview and the printed shape come from the same placed outline, so they
-  cannot disagree, and anything in the font is usable as an icon.
+- **Icons are emoji** — a 40-tile palette of bold presets, or type *any* emoji
+  into the box above it. There is no separate icon artwork to maintain: the
+  tiles are baked from the same placed outline the model extrudes (and `_test.mjs`
+  asserts the two still overlap, so a font change cannot silently stale them),
+  and anything in the font is usable as an icon.
 - **Keyring tab** — paddle, slot or round lug, on the left / right / top, with
   hole diameter and wall thickness.
 - **Magnet pockets** — 1–6 blind pockets on the underside (real holes in the
@@ -213,15 +241,29 @@ select all objects and let the slicer union the overlap (parts interpenetrate by
 
 ```bash
 python3 -m http.server 8777     # then open http://localhost:8777/index.html
-node _test.mjs                  # build 19 variants, assert watertight meshes
+node _test.mjs                  # build 19 variants + 40 icons, assert watertight meshes
 node build.mjs                  # regenerate dist/keygen.html
+node _presets.mjs               # regenerate icons.js after editing the palette
 ```
 
-`_test.mjs` is the real safety net: it asserts, per part, that the mesh is
-watertight (every edge used exactly twice), consistently wound (signed volume
-> 0), and that the 3MF carries one filament per distinct colour. A change to
-`extrudePart`/`groupRings`/`weldContours` that breaks manifoldness shows up
-there immediately.
+`icons.js` is generated, never edited by hand: `_presets.mjs` bakes the picker's
+outlines out of the font (and `node _presets.mjs --check` fails if they are
+stale). Adding a tile means adding one `["🍄", "mushroom"]` line to `GROUPS`
+there — the generator measures the stroke width and refuses anything that would
+trip the 0.45 mm warning at the default icon size.
+
+`_test.mjs` is the real safety net. It asserts the baked grid against the font,
+because the grid can drift silently: change the font or the weld and every tile
+keeps showing the outline it was generated from while the keychain prints
+something else. It rasterises both outlines and compares them by
+intersection-over-union (every tile scores 0.92-0.99 against its own outline, the
+closest *wrong* pair 0.07), asserts each tile clears the 0.45 mm probe, and
+builds it into a watertight model. Then, per part of every variant, that the
+mesh is watertight (every edge used exactly twice), consistently wound (signed
+volume > 0), and that the 3MF carries one filament per distinct colour. A change
+to `extrudePart`/`groupRings`/`weldContours` that breaks manifoldness shows up
+there immediately, and a stale `icons.js` fails there too, since the test asks
+the generator.
 
 `index.html` + `app.js` + `core.js` + `libs/` + `fonts/` is the unbundled app.
 `build.mjs` inlines all of it into `dist/keygen.html`.
@@ -233,6 +275,8 @@ there immediately.
 | `core.js` | Clipper bridge, text + emoji shaping, `simplifyPolys`, `weldContours`, `makeIcon` (emoji → outline), `buildModel`, `extrudePart`, STL/OBJ/3MF writers, `prepareScene` + canvas preview renderer |
 | `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads, font drag-and-drop |
 | `_harness.mjs` | shared browser task space for visual checks — reuse it, do not create spaces per run (that leaked 3.5 GB of renderers once) |
+| `_presets.mjs` | bakes `icons.js` (the icon picker's outlines) out of the font, with the same probes the app uses |
+| `icons.js` | **generated** — `ICON_GROUPS`, one SVG path per palette tile |
 | `build.mjs` | bundler (inlines libs, fonts as data URLs, rewrites `import`) |
 | `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2 |
 | `fonts/` | the bundled TTFs |
