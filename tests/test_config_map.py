@@ -1,9 +1,9 @@
 """The CLI and the browser app must agree about a config.
 
-Same generator, written twice: `keygen/model.py` in Python and `web/core.js` in
+Same generator, written twice: `textplate/model.py` in Python and `web/core.js` in
 JavaScript. Their configs used to be silently incompatible (one camelCase, one
 snake_case), so a design moved from one to the other came out as a different
-keychain with no error. `keygen/config.py` and the block above `toPython` in
+keychain with no error. `textplate/config.py` and the block above `toPython` in
 `web/core.js` are the two halves of the bridge.
 
 This file is the check that keeps the halves from drifting. It reads BOTH the
@@ -27,10 +27,10 @@ from dataclasses import fields, replace
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from keygen.config import (  # noqa: E402
+from textplate.config import (  # noqa: E402
     PY_ONLY, WEB_ONLY, camel, from_web, load_data, looks_like_web, snake, to_web,
 )
-from keygen.model import Config, icon_slots  # noqa: E402
+from textplate.model import Config, icon_slots  # noqa: E402
 
 NODE = shutil.which("node")
 
@@ -158,7 +158,7 @@ class ConfigMapTest(unittest.TestCase):
             self.assertEqual(Config.load(py_file).text, "Zed")
 
             # And a file saved in the web spelling reads back with the same
-            # numbers, which is what `keygen config --to-web` writes.
+            # numbers, which is what `textplate config --to-web` writes.
             web_spelling = os.path.join(tmp, "both.json")
             Config(text="Zed", ring_hole=4.0, ring_slot=1.5).save(web_spelling, web=True)
             again = Config.load(web_spelling)

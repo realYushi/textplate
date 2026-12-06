@@ -84,7 +84,7 @@ class Config:
 
     # ---- output ---------------------------------------------------------
     out_dir: str = ""
-    name: str = "keychain"
+    name: str = "plate"
     preview: bool = True
 
     def __post_init__(self):
@@ -101,7 +101,7 @@ class Config:
         keychain that is not the one on screen. Detect by spelling and convert;
         `notes` collects what the conversion had to drop.
 
-        The import is local: `keygen.config` imports this module, so a
+        The import is local: `textplate.config` imports this module, so a
         module-level import would be circular.
         """
         from .config import load_data

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>keygen — 3D keychain maker</title>
-<meta name="description" content="Offline, in-browser generator for multi-colour 3D-printable name keychains.">
+<title>textplate — 3D text plate maker</title>
+<meta name="description" content="Offline, in-browser generator for multi-colour 3D-printable text plates: keychains, tags, nameplates.">
 <style>
   /* Every themed colour is a token here; components below never hardcode one,
      so a theme is a pure variable swap (no duplicated rules, no drift). */
@@ -81,7 +81,7 @@
   .brand b { font-size: 14.5px; letter-spacing: .2px; }
   /* No tagline. The mode segment and the theme button leave this row ~97 px,
      and "offline keychain maker" needs ~110: the sentence only ever appeared
-     as "keygen · offli…". The words live on the wordmark's title and in the
+     as "textplate · offli…". The words live on the wordmark's title and in the
      page title instead of being clipped here. */
   .brand > div:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button.theme {
@@ -547,7 +547,7 @@
   <aside class="side">
     <div class="brand">
       <span class="dot"></span>
-      <div title="keygen — offline keychain maker"><b>keygen</b></div>
+      <div title="textplate — offline text plate maker"><b>textplate</b></div>
       <div class="modeseg" id="uimode" role="group" aria-label="Interface detail">
         <button data-v="simple" class="on">Simple</button>
         <button data-v="adv">Advanced</button>
@@ -781,7 +781,7 @@
       <button class="btn" id="btnObj" data-adv title="Colour groups, for Blender and PrusaSlicer">OBJ</button>
       <!-- The config file, not the mesh. Loading one restores every control, so
            a design made with the CLI (or saved here last week) reopens
-           exactly; the CLI reads this file back with `keygen make --config`. -->
+           exactly; the CLI reads this file back with `textplate make --config`. -->
       <button class="btn" id="btnCfgSave" data-adv title="Save this design as JSON the CLI can read">Save config</button>
       <button class="btn" id="btnCfgLoad" data-adv title="Open a config written here or by the CLI">Load config</button>
       <input type="file" id="cfgFile" accept=".json,application/json" hidden>

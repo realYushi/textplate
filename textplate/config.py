@@ -143,7 +143,7 @@ def load_data(data: dict, notes: list[str] | None = None) -> Config:
     """A config dict in EITHER spelling, as a `Config`.
 
     The single place the two formats are told apart. Every reader — `Config.load`
-    on disk, the `keygen config` subcommand, tests — goes through here, so a
+    on disk, the `textplate config` subcommand, tests — goes through here, so a
     caller can never be the one that picks the wrong converter and quietly
     divides a millimetre slot by the hole diameter a second time.
     """

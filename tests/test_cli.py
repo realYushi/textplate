@@ -1,6 +1,6 @@
 """CLI contracts, checked against the files the CLI actually writes.
 
-Both promises here are load-bearing for anyone scripting keygen and both break
+Both promises here are load-bearing for anyone scripting textplate and both break
 silently:
 
 * `make --json` writes JSON *and nothing else* to stdout. The human report used
@@ -31,15 +31,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "keygen", *args],
+        [sys.executable, "-m", "textplate", *args],
         cwd=ROOT, capture_output=True, text=True,
     )
 
 
-class KeygenCliTest(unittest.TestCase):
+class TextplateCliTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.mkdtemp(prefix="keygen-test-")
+        cls.tmp = tempfile.mkdtemp(prefix="textplate-test-")
         cls.build = run("make", "--text", "Hi", "-o", cls.tmp, "--name", "k")
         assert cls.build.returncode == 0, cls.build.stderr
 

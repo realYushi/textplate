@@ -1,8 +1,8 @@
 """Command line interface.
 
-    python -m keygen make --text "Happy Birthday" --font Impact -o out
-    python -m keygen fonts --search arial
-    python -m keygen icons
+    python -m textplate make --text "Happy Birthday" --font Impact -o out
+    python -m textplate fonts --search arial
+    python -m textplate icons
 """
 
 from __future__ import annotations
@@ -107,17 +107,17 @@ def _cfg_from_args(args: argparse.Namespace) -> Config:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        prog="keygen",
-        description="Generate 3D-printable, multi-colour name keychains from text.",
+        prog="textplate",
+        description="Turn text into 3D-printable, multi-colour plates: keychains, tags, nameplates.",
     )
-    ap.add_argument("--version", action="version", version=f"keygen {__version__}")
+    ap.add_argument("--version", action="version", version=f"textplate {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     mk = sub.add_parser("make", help="build a keychain")
     mk.add_argument("--text", help="text to render; use \\n for a second line")
     mk.add_argument("--text-file", help="read the text from a file instead")
     mk.add_argument("-o", "--out", help="output directory (default ./out)")
-    mk.add_argument("-n", "--name", help="file name stem (default 'keychain')")
+    mk.add_argument("-n", "--name", help="file name stem (default 'plate')")
     mk.add_argument("--config", help="JSON config to start from")
     mk.add_argument("--json", action="store_true", help="print the result as JSON")
     _add_overrides(mk)
@@ -325,7 +325,7 @@ def _report(path: str, mesh, parts=None) -> int:
     if parts:
         # A 3MF is checked part by part as well as whole: the whole-file check
         # says "watertight" for two separately-closed shells that interpenetrate
-        # by 0.15 mm, which is exactly what keygen writes. Per-part is the
+        # by 0.15 mm, which is exactly what textplate writes. Per-part is the
         # claim that matters, because that is the unit the slicer brings in.
         bad = []
         for name, m in parts:

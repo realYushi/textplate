@@ -1,4 +1,4 @@
-"""keygen — 3D-printable multi-colour name keychains from text."""
+"""textplate — text into 3D-printable, multi-colour plates."""
 
 __version__ = "0.1.0"
 

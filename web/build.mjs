@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Bundle the whole app into ONE self-contained HTML file: libraries, fonts and
- * code are inlined, so dist/keygen.html opens straight from disk (file://) with
+ * code are inlined, so dist/textplate.html opens straight from disk (file://) with
  * no server and no network access.
  */
 import fs from "node:fs";
@@ -76,7 +76,7 @@ const libs = ["clipper.js", "opentype.min.js", "earcut.min.js", "fflate.min.js"]
   .map((f) => `<script>/* ${f} */\n${read("libs/" + f)}\n</script>`)
   .join("\n");
 
-/* ---- core.js becomes a module that registers itself on window.keygenCore ---- */
+/* ---- core.js becomes a module that registers itself on window.textplateCore ---- */
 const CORE_EXPORTS = [
   "DEFAULTS", "buildModel", "extrudePart", "mergeMeshes", "prepareScene",
   "renderPreview", "screenGuide", "autoFit", "toBinarySTL", "toOBJ", "toMTL", "to3MF", "hexRgb",
@@ -88,7 +88,7 @@ const CORE_EXPORTS = [
   "fromPython", "toPython", "looksLikePython",
 ];
 const coreSrc = core.replace(/^export\s+(function|const|class|let)/gm, "$1")
-  + `\nwindow.keygenCore = { ${CORE_EXPORTS.join(", ")} };\n`;
+  + `\nwindow.textplateCore = { ${CORE_EXPORTS.join(", ")} };\n`;
 
 /*
  * app.js: rewrite its import into a destructure of the global. The destructured
@@ -100,7 +100,7 @@ const appSrc = app
     const clean = names.split(",").map((n) => n.trim()).filter(Boolean);
     const missing = clean.filter((n) => !CORE_EXPORTS.includes(n));
     if (missing.length) throw new Error(`app.js imports non-exported: ${missing.join(", ")}`);
-    return `const { ${clean.join(", ")} } = window.keygenCore;`;
+    return `const { ${clean.join(", ")} } = window.textplateCore;`;
   })
   // icons.js is a plain data module with one binding; inlining it costs less
   // than a second global, and there is nothing in it that needs a scope.
@@ -144,7 +144,7 @@ const out = html
 
 const distDir = path.join(here, "dist");
 fs.mkdirSync(distDir, { recursive: true });
-const outPath = path.join(distDir, "keygen.html");
+const outPath = path.join(distDir, "textplate.html");
 fs.writeFileSync(outPath, out);
 
 // A second copy under the name every static host serves by default. The file is
@@ -152,11 +152,11 @@ fs.writeFileSync(outPath, out);
 // static host)" lands on a directory listing, and the fix is either a _redirects
 // file or a rename by hand — both of which are easy to forget and silently ship
 // a broken URL. Kept rather than renamed because the README tells people to
-// `open dist/keygen.html`, and that path should keep working.
+// `open dist/textplate.html`, and that path should keep working.
 fs.writeFileSync(path.join(distDir, "index.html"), out);
 
 const kb = (n) => (n / 1024).toFixed(0) + " KB";
 console.log(`wrote ${path.relative(process.cwd(), outPath)} (${kb(Buffer.byteLength(out))})`);
 console.log(`  fonts inlined: ${Object.keys(fontMap).join(", ")}`);
-console.log("open it with:  open dist/keygen.html   (no server needed)");
+console.log("open it with:  open dist/textplate.html   (no server needed)");
 console.log("host it with:  dist/index.html is the same bytes for a static host");

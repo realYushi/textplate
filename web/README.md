@@ -1,18 +1,18 @@
-# keygen web
+# textplate web
 
-A one-file, offline keychain designer that runs in the browser. No install, no
+A one-file, offline text plate designer that runs in the browser. No install, no
 server, no network: everything (OpenType shaping, 2D booleans, meshing, 3MF
 packing, preview renderer, fonts) is vendored and inlined.
 
 ## Open it
 
 ```bash
-open dist/keygen.html            # macOS
-xdg-open dist/keygen.html        # Linux
-start dist\keygen.html           # Windows
+open dist/textplate.html            # macOS
+xdg-open dist/textplate.html        # Linux
+start dist\textplate.html           # Windows
 ```
 
-`dist/keygen.html` (~2.5 MB) is the whole app. Double-clicking works; there is
+`dist/textplate.html` (~2.5 MB) is the whole app. Double-clicking works; there is
 nothing to start and nothing to install. It also runs from a USB stick.
 
 The build also writes the same bytes to `dist/index.html`, because that is the
@@ -21,8 +21,8 @@ Pages, GitHub Pages, Netlify, S3, or any other static host is enough — there i
 nothing to run on a server, no build step on their side, no environment
 variables, and no headers to set. See [Hosting](#hosting).
 
-This is the recommended way to use keygen — it is the fastest of the two
-front-ends (the Python CLI in `../keygen` does the same job with a more
+This is the recommended way to use textplate — it is the fastest of the two
+front-ends (the Python CLI in `../textplate` does the same job with a more
 forgiving kernel, and is useful for batch runs).
 
 The two icon sets are different artwork, and that is fine: the Python CLI draws
@@ -264,14 +264,14 @@ them.
 | 3MF | `*.3mf` | one object per colour + `Metadata/model_settings.config` (Bambu/Orca) |
 | STL | `*.stl` | all parts merged, binary STL, millimetres |
 | OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
-| Save config | `*.json` | the whole design, in the spelling `keygen make --config` reads |
+| Save config | `*.json` | the whole design, in the spelling `textplate make --config` reads |
 | Load config | any `*.json` | written here or by the CLI; replaces the current design |
 
 The two config buttons are the bridge to the Python CLI, which implements the
 same generator. **Save config** writes the design as the CLI's snake_case JSON,
-so `keygen make --config that.json` reproduces it. **Load config** takes either
+so `textplate make --config that.json` reproduces it. **Load config** takes either
 spelling: a file this app saved, or one the CLI wrote with
-`keygen config x.json --to-web`.
+`textplate config x.json --to-web`.
 
 `ring_slot` is not a plain rename between the two. The CLI stores it as a
 multiple of `ring_hole`; this app stores millimetres. `fromPython` / `toPython`
@@ -292,7 +292,7 @@ uses is `localStorage` for the current design, so every visitor's design stays
 on their own machine. Any static host works, and so does `file://`.
 
 ```bash
-node build.mjs                     # writes dist/index.html + dist/keygen.html
+node build.mjs                     # writes dist/index.html + dist/textplate.html
 npx wrangler pages deploy dist     # Cloudflare Pages (no config file needed)
 ```
 
@@ -308,7 +308,7 @@ Two things worth knowing if you host it:
   `DOMContentLoaded` and 352 ms to `load` is parse-and-evaluate time for the
   2.5 MB payload served from loopback, so it is a floor, not a network
   estimate — on a slow phone connection, add the download.
-- **The Python CLI is not hosted.** `keygen make` is a local tool; only the
+- **The Python CLI is not hosted.** `textplate make` is a local tool; only the
   browser front-end is a static site. `dist/` contains no Python.
 
 A custom domain, HTTPS, and caching are the host's business and need no setting
@@ -321,7 +321,7 @@ here uses one today.
 ```bash
 python3 -m http.server 8777     # then open http://localhost:8777/index.html
 node _test.mjs                  # build 22 variants + 40 icons, assert watertight meshes
-node build.mjs                  # regenerate dist/keygen.html
+node build.mjs                  # regenerate dist/textplate.html
 node _presets.mjs               # regenerate icons.js after editing the palette
 ```
 
@@ -345,7 +345,7 @@ there immediately, and a stale `icons.js` fails there too, since the test asks
 the generator.
 
 `index.html` + `app.js` + `core.js` + `libs/` + `fonts/` is the unbundled app.
-`build.mjs` inlines all of it into `dist/keygen.html`.
+`build.mjs` inlines all of it into `dist/textplate.html`.
 
 ### Source map
 

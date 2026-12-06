@@ -94,7 +94,7 @@ def resolve_font(name: str | None) -> str:
     if files:
         return next(iter(files.values()))
     raise FileNotFoundError(
-        "No usable font found. Drop a .ttf/.otf into keygen/fonts/, or pass an absolute path."
+        "No usable font found. Drop a .ttf/.otf into textplate/fonts/, or pass an absolute path."
     )
 
 

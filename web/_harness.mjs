@@ -14,7 +14,7 @@
 // reopen p1 within this space.
 import fs from "node:fs";
 
-export const BUILD = "file:///Users/yushi.cui/keychain-gen/web/dist/keygen.html";
+export const BUILD = "file:///Users/yushi.cui/keychain-gen/web/dist/textplate.html";
 const ID_FILE = "/tmp/kg-space-id";
 
 /**
@@ -34,7 +34,7 @@ async function resolveSpace() {
       return await takeOverTaskSpace(id);
     }
   }
-  const task = await taskSpace("keygen-dev");
+  const task = await taskSpace("textplate-dev");
   fs.writeFileSync(ID_FILE, String(task.spaceId));
   return task;
 }

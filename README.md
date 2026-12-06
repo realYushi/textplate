@@ -1,16 +1,21 @@
-# keygen — 3D-printable name keychains, offline
+# textplate — 3D-printable text plates, offline
 
 A self-contained reimplementation of the MakerWorld *KeyChain 2026* parametric
-keychain maker. No browser, no OpenSCAD, no network: text in, printable
-**multi-colour 3MF** (or STL/OBJ) out.
+keychain maker, generalised: the plate follows the letters and how you hang it
+up is a separate choice (ring tab, magnet, or nothing). No browser, no OpenSCAD,
+no network: text in, printable **multi-colour 3MF** (or STL/OBJ) out.
+
+Keychains are the common case, not the only one. Drop the ring (`--no-ring`) and
+it makes luggage tags, desk nameplates, plant labels and fridge magnets without
+changing anything else — the geometry never assumed a keyring.
 
 ```
 pip install numpy shapely freetype-py
-python -m keygen make --text 'Happy\nBirthday' -o out    # one design
-python -m keygen batch names.txt -o out --icon heart     # one per line
+python -m textplate make --text 'Happy\nBirthday' -o out    # one design
+python -m textplate batch names.txt -o out --icon heart     # one per line
 ```
 
-**Browser version (recommended):** `web/dist/keygen.html` is a single
+**Browser version (recommended):** `web/dist/textplate.html` is a single
 self-contained file — double-click it, no install, no server, no network. It is
 the same pipeline re-implemented in JavaScript (Clipper for the 2D booleans,
 earcut for caps, a hand-rolled software rasteriser for the preview),
@@ -27,12 +32,12 @@ there is no OpenGL/rendering dependency.
 ## Install
 
 ```bash
-git clone …/keygen && cd keygen
+git clone …/textplate && cd textplate
 python3 -m venv .venv && .venv/bin/pip install numpy shapely freetype-py
-.venv/bin/python -m keygen make --text Hello -o out
+.venv/bin/python -m textplate make --text Hello -o out
 
-node web/build.mjs              # the browser app -> web/dist/keygen.html
-open web/dist/keygen.html
+node web/build.mjs              # the browser app -> web/dist/textplate.html
+open web/dist/textplate.html
 ```
 
 Python 3.10+, no GUI toolkit needed. Node is only needed for the browser app;
@@ -42,7 +47,7 @@ The browser app is not in the repository (`web/dist/` is generated, and 2.5 MB o
 inlined fonts does not belong in git) — build it once with the command above.
 
 To put it online, upload `web/dist/` to any static host. The build writes both
-`keygen.html` and `index.html`, so a host that serves `index.html` by default
+`textplate.html` and `index.html`, so a host that serves `index.html` by default
 needs no routing rules:
 
 ```bash
@@ -59,11 +64,11 @@ Pages, Netlify, S3, or `python3 -m http.server` all work the same way. See
 ## CLI
 
 ```
-keygen make    build one keychain
-keygen batch   one keychain per line of a text file
-keygen fonts   list the font files keygen can use (--search)
-keygen icons   list the built-in icon shapes
-keygen inspect report size / volume / watertightness of an STL or 3MF
+textplate make    build one plate
+textplate batch   one plate per line of a text file
+textplate fonts   list the font files textplate can use (--search)
+textplate icons   list the built-in icon shapes
+textplate inspect report size / volume / watertightness of an STL or 3MF
 ```
 
 Common flags (`make` and `batch` both accept every `Config` field):
@@ -71,7 +76,7 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | flag | default | meaning |
 | --- | --- | --- |
 | `--text` | `Happy Birthday\nMy Sweetheart` | text; `\n` starts a new line |
-| `--font` | `Arial Black` | font name, file name or path (see `keygen fonts`) |
+| `--font` | `Arial Black` | font name, file name or path (see `textplate fonts`) |
 | `--size-line1` | `7.5` | em size in mm (OpenSCAD `text(size=)` semantics) |
 | `--size-line2` | `9.0` | size of lines 2+ when `--no-size-auto` |
 | `--outline` | `2.6` | plate margin around the text (mm) |
@@ -86,7 +91,7 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | `--uppercase` | off | force uppercase |
 | `--max-width` | `0` | shrink the design to fit this width (off). Counts the outline, the keyring lug and any left/right icon; warns instead of overshooting silently |
 | `--icons` | `{}` | JSON map of side to icon, e.g. `'{"left":"heart","top":"moon"}'` — four slots, one per side, each independently empty |
-| `--icon` | — | shorthand for `'{"left":"NAME"}'`. `--icons` wins if both are given. Names come from `keygen icons` and also load in the web app |
+| `--icon` | — | shorthand for `'{"left":"NAME"}'`. `--icons` wins if both are given. Names come from `textplate icons` and also load in the web app |
 | `--icon-size` | `16` | icon size in mm |
 | `--ring` / `--no-ring` | on | keyring tab |
 | `--ring-style` | `tab` | `tab` / `slot` / `hole` |
@@ -102,12 +107,12 @@ Common flags (`make` and `batch` both accept every `Config` field):
 Every design also writes `<name>.json`, so `--config out/keychain.json` reproduces
 it (edit the JSON, then re-run).
 
-That JSON is interchangeable with the browser app. `keygen config` converts one
+That JSON is interchangeable with the browser app. `textplate config` converts one
 the other way:
 
 ```bash
-keygen config out/keychain.json --to-web -o design.json   # for the app's Load config
-keygen config design.json -o out/keychain.json            # back to the CLI
+textplate config out/keychain.json --to-web -o design.json   # for the app's Load config
+textplate config design.json -o out/keychain.json            # back to the CLI
 ```
 
 `--config` reads both spellings on its own, so pointing it at a file the app
@@ -169,23 +174,23 @@ text ──FreeType──► contours ──even-odd fill──► shapely polyg
                                      STL / OBJ / 3MF + PNG preview
 ```
 
-* `keygen/text.py` — glyph flattening (`PX = 1024` px/em, 10 steps per curve),
+* `textplate/text.py` — glyph flattening (`PX = 1024` px/em, 10 steps per curve),
   kerning, multi-line stacking, text-on-arc.
-* `keygen/geom.py` — the CAD kernel: even-odd fill, `clean()`, Delaunay
+* `textplate/geom.py` — the CAD kernel: even-odd fill, `clean()`, Delaunay
   triangulation with hole rejection, `extrude` / `extrude_with_blind_holes`,
   writers.
-* `keygen/model.py` — `Config`, `build()`: plate, relief, ear, magnets,
+* `textplate/model.py` — `Config`, `build()`: plate, relief, ear, magnets,
   fit-to-width, warnings.
-* `keygen/config.py` — the config bridge with the browser app: spelling, the
+* `textplate/config.py` — the config bridge with the browser app: spelling, the
   `ring_slot` unit, the six web-only keys.
-* `keygen/render3d.py` — z-buffered software rasteriser (no GL).
+* `textplate/render3d.py` — z-buffered software rasteriser (no GL).
 
 Parts overlap by `OV = 0.15 mm` so slicers union them into one solid instead of
 complaining about coincident faces.
 
 Quality checks applied automatically (`warnings` in the JSON / CLI output):
 mesh watertightness, plate area, thinnest text stroke vs. a 0.4 mm nozzle,
-text height vs. layer height. `keygen inspect <file>.3mf` re-checks an exported
+text height vs. layer height. `textplate inspect <file>.3mf` re-checks an exported
 file independently, object by object as well as whole. `tests/` runs the same
 promises end to end:
 
@@ -195,7 +200,7 @@ promises end to end:
 
 ## Fonts
 
-Any TTF/OTF/TTC on the system works — `keygen fonts` lists them, `--font` accepts
+Any TTF/OTF/TTC on the system works — `textplate fonts` lists them, `--font` accepts
 a family name (`Futura`), a file name (`Impact.ttf`) or an absolute path. Bold,
 heavy faces (Arial Black, Impact, Futura Bold, DIN Alternate Bold) print best;
 hairline fonts get a warning when their strokes fall under ~0.4 mm.
@@ -215,7 +220,7 @@ MakerWorld's DynaPuff is a Google Font: download the TTF and pass
 
 ## Config fields
 
-See `keygen/model.py` — `Config` is the single source of truth; the CLI flags
+See `textplate/model.py` — `Config` is the single source of truth; the CLI flags
 and the JSON file both map 1:1 onto its fields.
 
 ---

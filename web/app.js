@@ -111,7 +111,7 @@ async function loadFont(name, url = FONT_DIR + (fontFiles[name] || "")) {
 
 /* ------------------------------------------------------------------ state */
 
-const STORE_KEY = "keygen.cfg.v1";
+const STORE_KEY = "textplate.cfg.v1";
 
 /**
  * Merge a plain object over the defaults, keeping only keys of the right type.
@@ -188,7 +188,7 @@ const cfg = restoreCfg(DEFAULTS);
  * come back exactly as configured. Stored separately from `cfg` because it is a
  * view preference, not part of the design.
  */
-const UI_KEY = "keygen.ui";
+const UI_KEY = "textplate.ui";
 function readUiMode() {
   try {
     const v = localStorage.getItem(UI_KEY);
@@ -361,7 +361,7 @@ const ctx = cv.getContext("2d", { willReadFrequently: true });
  * keeps the palette in exactly one place and lets the theme be swapped without
  * touching this file again.
  */
-const THEME_KEY = "keygen.theme";
+const THEME_KEY = "textplate.theme";
 let theme = "dark";
 let stageBg = "#0f1116";
 let stageShadow = 0.45;
@@ -2389,7 +2389,7 @@ const EXPORT_BTN = { "3mf": "btn3mf", stl: "btnStl", obj: "btnObj" };
 
 function download(kind) {
   if (!parts3d.length || emptyModel) return;
-  const stem = slug((cfg.name || cfg.text.split("\n")[0] || "keychain")) || "keychain";
+  const stem = slug((cfg.name || cfg.text.split("\n")[0] || "plate")) || "plate";
   const btn = $(EXPORT_BTN[kind]);
   const label = btn.textContent;
   btn.disabled = true;
@@ -2426,7 +2426,7 @@ function saveBlob(blob, name) {
 
 /** Write the current design as the snake_case JSON the CLI reads. */
 function saveCfg() {
-  const stem = slug((cfg.name || cfg.text.split("\n")[0] || "keychain")) || "keychain";
+  const stem = slug((cfg.name || cfg.text.split("\n")[0] || "plate")) || "plate";
   const json = JSON.stringify(toPython(cfg), null, 2);
   saveBlob(new Blob([json], { type: "application/json" }), `${stem}.json`);
 }

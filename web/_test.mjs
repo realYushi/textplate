@@ -327,18 +327,18 @@ for (const [name, cfg] of Object.entries(cases)) {
 
 /* ---- icon names are portable between the Python CLI and the web app ----- */
 /**
- * `python -m keygen make --icon paw` writes `"icon": "paw"` into its JSON, and
+ * `python -m textplate make --icon paw` writes `"icon": "paw"` into its JSON, and
  * the web app reads that file. Before these aliases existed, `iconText("paw")`
  * returned the string unchanged and the font shaped the three letters, so the
  * keychain came out with the word "paw" printed beside the name. Nothing
  * errored, which is what made it worth a test rather than a comment.
  *
- * The Python list is read out of keygen/icons.py rather than copied here: a
+ * The Python list is read out of textplate/icons.py rather than copied here: a
  * hand-maintained second copy is the same drift this guards against.
  */
 {
   const problems = [];
-  const pySrc = fs.readFileSync(path.join(here, "..", "keygen", "icons.py"), "utf8");
+  const pySrc = fs.readFileSync(path.join(here, "..", "textplate", "icons.py"), "utf8");
   const block = pySrc.match(/^ICONS = \{([\s\S]*?)^\}/m);
   const names = block
     ? [...block[1].matchAll(/^\s*"([\w-]+)":/gm)].map((m) => m[1])

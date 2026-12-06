@@ -1,6 +1,6 @@
 # Third-party notices
 
-keygen's own source is not licensed yet (see the note at the end). This file
+textplate's own source is not licensed yet (see the note at the end). This file
 covers the third-party code and fonts bundled with it, which is the part where
 redistribution obliges us to reproduce notice and licence text.
 
@@ -42,14 +42,14 @@ unmodified code, but the file is here so the notices are complete.
 
 ## The Python package
 
-`keygen/` has no vendored third-party code. It depends on numpy, shapely, and
+`textplate/` has no vendored third-party code. It depends on numpy, shapely, and
 freetype-py at runtime, each under its own BSD-style licence, imported rather
 than copied — so nothing of theirs is redistributed here.
 
-## A note on keygen's own licence
+## A note on textplate's own licence
 
 This repository currently ships **no licence file**, which under default
 copyright means all rights are reserved. That is a deliberate placeholder, not
 an oversight: picking a licence is the owner's call and none has been made.
 Everything above is about the vendored dependencies, which have to be noticed
-regardless of what keygen itself is licensed under.
+regardless of what textplate itself is licensed under.
