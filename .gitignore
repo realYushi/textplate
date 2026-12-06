@@ -11,7 +11,7 @@ result.json
 
 .DS_Store
 
-# No `npm install` in this repo: the app vendors its libraries and the build is
-# a plain `node web/build.mjs`. `node_modules/` is only here for a throwaway
-# local tool.
+# Nothing in this repo installs dependencies: the app vendors its libraries and
+# the build is a plain `node web/build.mjs`. Listed anyway so a stray
+# `npm install` from a one-off tool never gets committed.
 node_modules/
