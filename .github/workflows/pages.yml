@@ -52,10 +52,10 @@ jobs:
         with:
           path: web/dist
 
-  # There is no Cloudflare deploy step here on purpose. Cloudflare Pages is a
-  # git-connected project: Cloudflare clones this repository and runs the same
-  # build itself on every push, so there is nothing to upload from Actions and
-  # no Cloudflare token or account ID in this repository's secrets.
+  # No Cloudflare job here on purpose. The site has one host: GitHub Pages at
+  # the custom domain in the repo's Pages settings. textplate.yushi91.com is a
+  # DNS-only CNAME to realyushi.github.io with the Pages custom domain set, so
+  # there is no second origin to keep in step and no deploy token to carry.
   deploy:
     needs: build
     runs-on: ubuntu-latest

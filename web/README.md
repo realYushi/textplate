@@ -301,45 +301,36 @@ says so in the status line.
 
 ## Hosting
 
-Two hosts are set up and both serve the same bytes:
+One host: **https://textplate.yushi91.com/**, served by GitHub Pages.
 
-| | URL | how |
-| --- | --- | --- |
-| Cloudflare Pages | **https://textplate.yushi91.com/** | Git-connected: Cloudflare clones the repo and runs the build itself on every push |
-| GitHub Pages | **https://realyushi.github.io/textplate/** | `.github/workflows/pages.yml`, automatic on every push to `main` |
+`.github/workflows/pages.yml` runs on every push to `main`: it builds the single
+file, runs the watertight-mesh test against the artefact it just built, and
+publishes `web/dist/`. No `npm install`, no lockfile, no secrets.
 
-Both refresh on every push, from the same source and the same build command, so
-neither can lag. `https://textplate.pages.dev/` serves the same project under
-its default hostname.
+The custom domain is DNS state plus one API call, and neither is in this repo:
 
-Cloudflare **Pages** is the git-connected project (`textplate`, production
-branch `main`). It needs no `wrangler pages deploy` and no Cloudflare token in
-GitHub: Cloudflare pulls the commit, runs the same build, and publishes. The
-project was created with:
-
-| setting | value |
+| piece | value |
 | --- | --- |
-| build command | `node web/build.mjs && node web/_test.mjs` |
-| build output directory | `web/dist` |
-| root directory | *(repo root)* |
-| environment variables | `SKIP_DEPENDENCY_INSTALL=1`, `NODE_VERSION=22` |
-| custom domain | `textplate.yushi91.com` (CNAME to `textplate.pages.dev`, proxied) |
+| DNS record | `CNAME textplate` → `realyushi.github.io`, **proxy off** |
+| repo Pages setting | custom domain `textplate.yushi91.com`, HTTPS enforced |
 
-`SKIP_DEPENDENCY_INSTALL` is belt and braces: the repo has no `package.json`, so
-nothing would be installed anyway, but the flag makes that explicit and costs
-one line. `_test.mjs` is in the build command on purpose — it is what makes a
-published artefact trustworthy, and a failing test fails the deployment.
+`realyushi.github.io/textplate/` 301s to the custom domain, which is why there
+is one canonical URL rather than two.
 
-One consequence of git-connecting a Pages project: it cannot be switched back to
-Direct Upload. `wrangler pages deploy web/dist --project-name textplate` errors
-out. That is fine — the repo push is the deploy.
+**The proxy must stay off.** GitHub Pages serves the custom domain from its own
+CDN and issues the certificate itself; orange-clouding the CNAME puts
+Cloudflare's TLS in front of GitHub's, so the hostname presents a `*.github.io`
+certificate and every HTTPS request fails verification. Grey-clouding it is not
+a preference.
 
-The Cloudflare Worker that used to serve `textplate.yushi91.com` is gone: the
-domain is now a Pages custom domain. The Worker was assets-only, which is why
-Workers Builds could not drive it ("unable to verify Worker" — there is no
-script for the build runner to find) and why it needed a hand-run `cf deploy`
-that kept falling behind. `cloudflare.config.ts` and the `cf` dev dependency are
-deleted with it.
+No `CNAME` file is needed in the artefact: this repo publishes with a custom
+Actions workflow, and GitHub ignores a `CNAME` file in that mode — the domain
+lives only in the Pages settings.
+
+If the certificate ever disappears from that setting (deleting and recreating
+the Pages site does it), re-registering the domain is what asks GitHub to
+provision a new one. It took about a minute to go `approved` and another thirty
+seconds for the edge to start serving the right certificate.
 
 There is nothing to host but one file. The app has no server-side code, no API
 calls, no cookies, and no build step on the host; the only browser storage it
@@ -350,13 +341,9 @@ on their own machine. Any static host works, and so does `file://`.
 node build.mjs                     # writes dist/index.html + dist/textplate.html
 ```
 
-There is no deploy command in this repo. Both hosts build from a push: GitHub
-Pages does it in Actions, Cloudflare Pages does it on its own runners. Nothing
-here needs a Cloudflare API token, an account ID, or a committed `dist/`.
-
-The custom domain is a plain DNS CNAME — `textplate` → `textplate.pages.dev`,
-proxied — plus the Pages project's domain entry. Both are Cloudflare-dashboard
-state, not repo state, so there is nothing to keep in a config file.
+There is no deploy command in this repo. A push builds and publishes; that is
+the whole pipeline. Nothing here needs a Cloudflare API token, an account ID, a
+`wrangler.toml`, or a committed `dist/`.
 
 Cloudflare Pages, GitHub Pages, Netlify, Vercel, S3 + CloudFront, and `python3
 -m http.server` are all the same exercise: serve `dist/` and open `/`. No
@@ -366,8 +353,8 @@ with everything inlined, so there is no asset path that can 404.
 Two things worth knowing if you host it:
 
 - **It is 2.5 MB as one file, 1.6 MB gzipped.** A host that compresses by default
-  (Pages, Netlify, GitHub Pages all do) sends the 1.6 MB. The 255 ms to
-  `DOMContentLoaded` and 352 ms to `load` is parse-and-evaluate time for the
+  (GitHub Pages, Cloudflare Pages, Netlify all do) sends the 1.6 MB. The 255 ms
+  to `DOMContentLoaded` and 352 ms to `load` is parse-and-evaluate time for the
   2.5 MB payload served from loopback, so it is a floor, not a network
   estimate — on a slow phone connection, add the download.
 - **The Python CLI is not hosted.** `textplate make` is a local tool; only the

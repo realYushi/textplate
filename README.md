@@ -46,20 +46,20 @@ Python 3.10+, no GUI toolkit needed. Node is only needed for the browser app;
 The browser app is not in the repository (`web/dist/` is generated, and 2.5 MB of
 inlined fonts does not belong in git) — build it once with the command above.
 
-Live at **https://textplate.yushi91.com/**, a git-connected Cloudflare Pages
-project: Cloudflare clones the repo on every push and runs the build
-(`node web/build.mjs && node web/_test.mjs`) itself. No token, no workflow step,
-and the custom domain is a CNAME to the project.
+Live at **https://textplate.yushi91.com/**, served by **GitHub Pages** from
+`.github/workflows/pages.yml` on every push to `main`: the workflow builds the
+single file, runs the watertight-mesh test against the artefact it just built,
+and publishes `web/dist/`. No `npm install`, no lockfile, no secrets.
 
-Also at **https://realyushi.github.io/textplate/**, published by
-`.github/workflows/pages.yml` on every push to `main`: it builds the single file,
-runs the watertight-mesh test against the artefact it just built, and publishes
-`web/dist/`. No `npm install`, no lockfile, no secrets.
+The custom domain is a DNS-only CNAME — `textplate` → `realyushi.github.io`,
+proxy **off** — registered in the repo's Pages settings. GitHub serves the site
+at the domain and 301s the `realyushi.github.io/textplate/` URL to it. The
+proxied flag matters: orange-clouding a GitHub Pages CNAME puts Cloudflare's
+TLS in front of GitHub's, and GitHub then cannot issue the certificate for the
+hostname.
 
-The same project answers on **https://textplate.pages.dev/**.
-
-Both hosts build from a push, so neither can lag. There is no deploy command to
-remember and no Cloudflare credential in this repository.
+That single host is the whole deployment. There is no second origin, no deploy
+command to remember, and no Cloudflare credential in this repository.
 
 To host it somewhere else instead, upload `web/dist/` to any static host. The
 build writes both `textplate.html` and `index.html`, so a host that serves
@@ -73,7 +73,6 @@ There is no server-side code and no API: the only thing the app stores is the
 current design, in the visitor's own `localStorage`. GitHub Pages, Cloudflare
 Pages, Netlify, S3, or `python3 -m http.server` all work the same way. See
 [`web/README.md`](web/README.md#hosting) for the size and compression numbers.
-
 ---
 
 ## CLI
