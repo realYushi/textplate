@@ -286,6 +286,9 @@ says so in the status line.
 
 ## Hosting
 
+It is already hosted: **https://realyushi.github.io/textplate/**, built and
+published by `.github/workflows/pages.yml` on every push to `main`.
+
 There is nothing to host but one file. The app has no server-side code, no API
 calls, no cookies, and no build step on the host; the only browser storage it
 uses is `localStorage` for the current design, so every visitor's design stays
