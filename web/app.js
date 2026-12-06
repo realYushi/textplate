@@ -1931,7 +1931,22 @@ function applySplit(next, save = true) {
     dirty = true;
   });
 
+  const generateButton = $("btn3mf");
+  const stageBar = generateButton.parentElement;
+  const modeToggle = $("uimode");
+
+  // Move the same button so its export handler and state survive a resize.
+  function positionGenerateButton() {
+    const stacked = isStacked();
+    const parent = stacked ? modeToggle.parentElement : stageBar;
+    if (generateButton.parentElement === parent) return;
+    const hadFocus = document.activeElement === generateButton;
+    parent.insertBefore(generateButton, stacked ? modeToggle : null);
+    if (hadFocus) generateButton.focus({ preventScroll: true });
+  }
+
   applySplit(split, false);
+  positionGenerateButton();
 
   // A window resize can make a stored width impossible (a wide panel on a
   // narrow screen). applySplit already clamps what it renders, so this only
@@ -1943,6 +1958,7 @@ function applySplit(next, save = true) {
     raf = requestAnimationFrame(() => {
       raf = 0;
       applySplit(split, false);
+      positionGenerateButton();
       dirty = true;
     });
   });

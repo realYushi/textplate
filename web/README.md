@@ -266,7 +266,8 @@ slightly higher ambient so the underside of the plate does not go flat.
 
 ## Export
 
-**Generate 3MF** in the top bar exports a Bambu Studio and Orca Slicer project.
+**Generate 3MF** exports a Bambu Studio and Orca Slicer project. The button is
+in the tool panel on narrow screens and in the top bar on wide screens.
 Open the file as a project to load the saved colours and filament assignments.
 The project contains one object with separate mesh parts, centered on the A1 mini
 plate. Parts overlap by 0.15 mm on purpose.

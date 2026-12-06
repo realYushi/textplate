@@ -559,6 +559,12 @@
     .gutter::after { inset: auto 0 0 0; width: auto; height: 1px; }
     .gutter i { width: 34px; height: 4px; }
     .side { grid-column: 1; grid-row: 3; }
+    .brand > .primary { min-height: 44px; }
+    @container panel (max-width: 430px) {
+      .brand { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+      .brand .modeseg { justify-self: start; margin-left: 0; }
+      .brand .theme { justify-self: end; }
+    }
   }
   @media (max-width: 720px) {
     .legend { display: none; }
@@ -575,10 +581,8 @@
        explain it, and `.ph` is the "no text yet" line that tells a first-time
        visitor what to type. */
     .stat.err, .stat.ph { display: block; }
-    /* The primary action lands alone on the second row, so push it to the same
-       edge it sits on at every other width rather than leaving it stranded at
-       the left under the status text. */
-    button.btn.primary { margin-left: auto; }
+    /* In Simple mode the bar is only needed for errors or the empty prompt. */
+    body:not(.adv) .bar:not(:has(.stat:is(.err, .ph))) { display: none; }
     .spacer { display: none; }
   }
   /* Respect the OS setting. The transforms here are 2-4 px presses and 12 ms

@@ -241,18 +241,12 @@
            field, two − / + buttons and a pair of read-only dimensions, and the
            camera as four view presets. Both moved out: the width is the guide
            on the canvas, which is where the drag gesture already is, and the
-           camera is the canvas itself. What is left is one thing to read and
-           one thing to press. -->
+           camera is the canvas itself. -->
       <div class="titleblock">
         <span class="stat" id="stat">loading…</span>
       </div>
       <div class="spacer"></div>
-      <!-- One export in the bar. 3MF is the format that carries the colours
-           into the slicer, so it is the one every print needs; STL, OBJ, and
-           the two config buttons are for the people who know they want them,
-           and live in Advanced. Their `data-adv` is restored to the button's
-           own display type by the rule below, because the generic
-           `div[data-adv]` selector misses it. -->
+      <!-- The other exports and config controls are visible in Advanced. -->
       <button class="btn" id="btnStl" data-adv title="All parts merged, for slicers without multi-material 3MF">STL</button>
       <button class="btn" id="btnObj" data-adv title="Colour groups, for Blender and PrusaSlicer">OBJ</button>
       <!-- The config file, not the mesh. Loading one restores every control, so
@@ -261,7 +255,7 @@
       <button class="btn" id="btnCfgSave" data-adv title="Save this design as JSON the CLI can read">Save config</button>
       <button class="btn" id="btnCfgLoad" data-adv title="Open a config written here or by the CLI">Load config</button>
       <input type="file" id="cfgFile" accept=".json,application/json" hidden>
-      <button class="btn primary" id="btn3mf" title="Generate a 3MF with one object per filament">Generate 3MF</button>
+      <button class="btn primary" id="btn3mf" title="Generate a 3MF with filament colors">Generate 3MF</button>
     </div>
     <div class="viewwrap">
       <canvas id="cv"></canvas>
