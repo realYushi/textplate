@@ -147,7 +147,16 @@ fs.mkdirSync(distDir, { recursive: true });
 const outPath = path.join(distDir, "keygen.html");
 fs.writeFileSync(outPath, out);
 
+// A second copy under the name every static host serves by default. The file is
+// the same bytes; without this, "upload this folder to Cloudflare Pages (or any
+// static host)" lands on a directory listing, and the fix is either a _redirects
+// file or a rename by hand — both of which are easy to forget and silently ship
+// a broken URL. Kept rather than renamed because the README tells people to
+// `open dist/keygen.html`, and that path should keep working.
+fs.writeFileSync(path.join(distDir, "index.html"), out);
+
 const kb = (n) => (n / 1024).toFixed(0) + " KB";
 console.log(`wrote ${path.relative(process.cwd(), outPath)} (${kb(Buffer.byteLength(out))})`);
 console.log(`  fonts inlined: ${Object.keys(fontMap).join(", ")}`);
 console.log("open it with:  open dist/keygen.html   (no server needed)");
+console.log("host it with:  dist/index.html is the same bytes for a static host");

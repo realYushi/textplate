@@ -15,6 +15,12 @@ start dist\keygen.html           # Windows
 `dist/keygen.html` (~2.5 MB) is the whole app. Double-clicking works; there is
 nothing to start and nothing to install. It also runs from a USB stick.
 
+The build also writes the same bytes to `dist/index.html`, because that is the
+name a static host serves by default. Uploading the `dist/` folder to Cloudflare
+Pages, GitHub Pages, Netlify, S3, or any other static host is enough — there is
+nothing to run on a server, no build step on their side, no environment
+variables, and no headers to set. See [Hosting](#hosting).
+
 This is the recommended way to use keygen — it is the fastest of the two
 front-ends (the Python CLI in `../keygen` does the same job with a more
 forgiving kernel, and is useful for batch runs).
@@ -277,6 +283,37 @@ Loading reloads the page. Every control reads `cfg` once at init, and a reload
 re-runs that binding path instead of needing a repaint-all kept in step with
 forty controls. A file that fails to parse leaves the current design alone and
 says so in the status line.
+
+## Hosting
+
+There is nothing to host but one file. The app has no server-side code, no API
+calls, no cookies, and no build step on the host; the only browser storage it
+uses is `localStorage` for the current design, so every visitor's design stays
+on their own machine. Any static host works, and so does `file://`.
+
+```bash
+node build.mjs                     # writes dist/index.html + dist/keygen.html
+npx wrangler pages deploy dist     # Cloudflare Pages (no config file needed)
+```
+
+Cloudflare Pages, GitHub Pages, Netlify, Vercel, S3 + CloudFront, and `python3
+-m http.server` are all the same exercise: serve `dist/` and open `/`. No
+`_redirects`, no `_headers`, no routing rules — the whole app is `index.html`
+with everything inlined, so there is no asset path that can 404.
+
+Two things worth knowing if you host it:
+
+- **It is 2.5 MB as one file, 1.6 MB gzipped.** A host that compresses by default
+  (Pages, Netlify, GitHub Pages all do) sends the 1.6 MB. Measured load on a
+  local gzip server: 255 ms to `DOMContentLoaded`, 352 ms to `load`. On a slow
+  phone connection expect a few seconds before the first keychain.
+- **The Python CLI is not hosted.** `keygen make` is a local tool; only the
+  browser front-end is a static site. `dist/` contains no Python.
+
+A custom domain, HTTPS, and caching are the host's business and need no setting
+from this repo. If you later add a service worker for offline caching, that is
+the one thing that would need `Service-Worker-Allowed` or a root scope — nothing
+here uses one today.
 
 ## Develop
 

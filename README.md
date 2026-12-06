@@ -41,6 +41,19 @@ Python 3.10+, no GUI toolkit needed. Node is only needed for the browser app;
 The browser app is not in the repository (`web/dist/` is generated, and 2.5 MB of
 inlined fonts does not belong in git) — build it once with the command above.
 
+To put it online, upload `web/dist/` to any static host. The build writes both
+`keygen.html` and `index.html`, so a host that serves `index.html` by default
+needs no routing rules:
+
+```bash
+npx wrangler pages deploy web/dist    # Cloudflare Pages
+```
+
+There is no server-side code and no API: the only thing the app stores is the
+current design, in the visitor's own `localStorage`. Cloudflare Pages, GitHub
+Pages, Netlify, S3, or `python3 -m http.server` all work the same way. See
+[`web/README.md`](web/README.md#hosting) for the size and compression numbers.
+
 ---
 
 ## CLI
