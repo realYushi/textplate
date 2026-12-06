@@ -1721,9 +1721,13 @@ function closeDimEditor(commit) {
   setTarget(axis, v);
 }
 
-$("dimedit").addEventListener("submit", (e) => { e.preventDefault(); closeDimEditor(true); });
+// The <form> that used to wrap the dimension input is gone: a lone text-ish
+// input inside a form is what password managers read as a username field, so
+// the strip they draw landed on top of the number on iPhone. There is nothing
+// to submit, so Enter is handled directly instead of via a submit event.
 $("diminput").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); closeDimEditor(false); }
+  else if (e.key === "Enter") { e.preventDefault(); closeDimEditor(true); }
 });
 $("diminput").addEventListener("blur", () => closeDimEditor(true));
 
@@ -1845,6 +1849,207 @@ function resizeCanvas() {
 }
 
 let frameBusy = false;
+/* ------------------------------------------------------------ splitter
+ *
+ * The panel and the canvas share one screen, and which one deserves more of it
+ * depends on what you are doing: turning a number until the piece looks right,
+ * or reading it. So the boundary is draggable.
+ *
+ * Two numbers are stored, not one, because the layout has two orientations and
+ * a share of the width is meaningless once the panels are stacked. `sidePx` is
+ * the left panel's width and only applies side by side; `stagePct` is the
+ * canvas's share of the height and only applies stacked. Both are written on
+ * every drag, so crossing the breakpoint never needs a conversion.
+ *
+ * The drag is pointer-based rather than mouse-based for the same reason the
+ * canvas gestures are: one code path serves a cursor and a thumb. Capture is
+ * taken so a fast drag that outruns the strip keeps resizing instead of
+ * stopping at the edge of it.
+ */
+const SPLIT_KEY = "textplate.split";
+const SIDE_MIN = 240, SIDE_MAX = 560;
+const STAGE_MIN = 20, STAGE_MAX = 80;
+
+/** The stage's share of the height, as a percentage, clamped. */
+function clampStagePct(pct) {
+  return Math.max(STAGE_MIN, Math.min(STAGE_MAX, pct));
+}
+
+/** The bound the side panel must respect on the CURRENT viewport. Narrowing the
+ *  window lowers the ceiling, because a 560 px panel on a 700 px screen leaves
+ *  no canvas at all. */
+function sideCeiling() {
+  return Math.max(SIDE_MIN, Math.min(SIDE_MAX, window.innerWidth - 320));
+}
+
+/** Clamp the side panel's width. */
+function clampSidePx(px) {
+  return Math.max(SIDE_MIN, Math.min(sideCeiling(), px));
+}
+
+function readSplit() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SPLIT_KEY) || "null");
+    if (v && typeof v === "object") {
+      // Only the absolute floor and ceiling are applied here, never the window's
+      // ceiling: visiting on a phone would otherwise re-clamp a 436 px desktop
+      // panel down to 240 and SAVE it, quietly losing the desktop preference.
+      // The per-viewport bound is applied where it is used, in applySplit.
+      const sidePx = Number.isFinite(v.sidePx)
+        ? Math.max(SIDE_MIN, Math.min(SIDE_MAX, v.sidePx)) : 316;
+      const stagePct = Number.isFinite(v.stagePct) ? clampStagePct(v.stagePct) : 58;
+      return { sidePx, stagePct };
+    }
+  } catch { /* private mode */ }
+  return { sidePx: 316, stagePct: 58 };
+}
+
+let split = readSplit();
+
+/** Which way the layout splits right now. Read off the gutter's own shape,
+ *  which the media query alone decides: a vertical boundary is a tall thin
+ *  strip, a horizontal one is a wide short strip. Deriving it from the element
+ *  the CSS has already sized means a JS copy of the breakpoint cannot drift
+ *  from the stylesheet, and it is correct on the very first frame. */
+function isStacked() {
+  const g = $("gutter");
+  if (!g) return false;
+  const r = g.getBoundingClientRect();
+  return r.width > r.height;
+}
+
+/** Write both shares to the root element. One function so nothing can set one
+ *  without the other, and the only place the custom property names appear. */
+function applySplit(next, save = true) {
+  split = { sidePx: next.sidePx, stagePct: next.stagePct };
+  const root = document.documentElement;
+  // Clamped at the point of use, so a value stored on a wide screen renders at
+  // its full width again when the window returns to that size.
+  root.style.setProperty("--side-w", `${Math.round(clampSidePx(split.sidePx))}px`);
+  root.style.setProperty("--stage-h", `${split.stagePct.toFixed(2)}%`);
+  const g = $("gutter");
+  if (g) {
+    const shownPx = clampSidePx(split.sidePx);
+    // The bounds are the ones the keys actually obey, converted to this
+    // viewport, not a fixed 0-100: a control whose aria-valuemax says 100 while
+    // the arrow key stops at 80 is lying to the assistive technology reading it.
+    const lo = Math.round((SIDE_MIN / Math.max(1, window.innerWidth)) * 100);
+    const hi = Math.round((sideCeiling() / Math.max(1, window.innerWidth)) * 100);
+    const now = Math.round((shownPx / Math.max(1, window.innerWidth)) * 100);
+    g.setAttribute("aria-valuemin", String(lo));
+    g.setAttribute("aria-valuemax", String(hi));
+    g.setAttribute("aria-valuenow", String(now));
+    g.setAttribute("aria-orientation", isStacked() ? "horizontal" : "vertical");
+    g.setAttribute("aria-valuetext", `${Math.round(shownPx)} px panel, ${Math.round(split.stagePct)}% canvas`);
+  }
+  if (save) {
+    try { localStorage.setItem(SPLIT_KEY, JSON.stringify(split)); } catch { /* private mode */ }
+  }
+}
+
+(function bindSplitter() {
+  const g = $("gutter");
+  if (!g) return;
+
+  let drag = null;
+
+  g.addEventListener("pointerdown", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    // No preventDefault: the browser's own focus-on-mousedown is what makes
+    // `:focus-visible` behave, so a grab with a finger leaves no focus ring and
+    // a tab to the control still gets one. Nothing else needs suppressing — the
+    // track already has `touch-action: none` and `user-select: none`.
+    g.setPointerCapture(e.pointerId);
+    g.classList.add("on");
+    // Deltas from where the drag started, not absolute positions. The gutter is
+    // its own grid track, so it MOVES while being dragged — reading the pointer
+    // against its live rect would feed the drag its own output and the boundary
+    // would run away from the cursor.
+    drag = {
+      id: e.pointerId,
+      stacked: isStacked(),
+      x: e.clientX, y: e.clientY,
+      sidePx: split.sidePx, stagePct: split.stagePct,
+    };
+  });
+
+  g.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const app = g.parentElement.getBoundingClientRect();
+    if (drag.stacked) {
+      const dPct = ((e.clientY - drag.y) / Math.max(1, app.height)) * 100;
+      applySplit({ sidePx: drag.sidePx, stagePct: clampStagePct(drag.stagePct + dPct) });
+    } else {
+      applySplit({ sidePx: clampSidePx(drag.sidePx + (e.clientX - drag.x)), stagePct: drag.stagePct });
+    }
+  });
+
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    drag = null;
+    g.classList.remove("on");
+    dirty = true;
+  }
+  g.addEventListener("pointerup", endDrag);
+  g.addEventListener("pointercancel", endDrag);
+
+  // Keyboard: the same control has to work without a pointer, and a splitter
+  // that only responds to a drag is unreachable for anyone using a keyboard.
+  g.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 40 : 12;
+    const isArrowX = e.key === "ArrowLeft" || e.key === "ArrowRight";
+    const isArrowY = e.key === "ArrowUp" || e.key === "ArrowDown";
+    if (!isArrowX && !isArrowY) {
+      if (e.key === "Home" || e.key === "End") {
+        // Home/End move THIS axis to its extreme, the same way a scrollbar does.
+        e.preventDefault();
+        const far = e.key === "End";
+        applySplit(isStacked()
+          ? { sidePx: split.sidePx, stagePct: far ? STAGE_MAX : STAGE_MIN }
+          : { sidePx: far ? sideCeiling() : SIDE_MIN, stagePct: split.stagePct });
+        dirty = true;
+      }
+      return;
+    }
+    // Only the axis this layout actually splits moves; the other arrows are
+    // left alone so they can still leave the control.
+    if (isStacked() ? isArrowX : isArrowY) return;
+    e.preventDefault();
+    if (isStacked()) {
+      const d = e.key === "ArrowDown" ? step / 8 : -step / 8;
+      applySplit({ sidePx: split.sidePx, stagePct: clampStagePct(split.stagePct + d) });
+    } else {
+      const d = e.key === "ArrowRight" ? step : -step;
+      applySplit({ sidePx: clampSidePx(split.sidePx + d), stagePct: split.stagePct });
+    }
+    dirty = true;
+  });
+
+  // Double-click resets to the shipped proportions, the same gesture the canvas
+  // uses for its camera.
+  g.addEventListener("dblclick", () => {
+    try { localStorage.removeItem(SPLIT_KEY); } catch { /* private mode */ }
+    applySplit({ sidePx: 316, stagePct: 58 });
+    dirty = true;
+  });
+
+  applySplit(split, false);
+
+  // A window resize can make a stored width impossible (a wide panel on a
+  // narrow screen). applySplit already clamps what it renders, so this only
+  // needs to re-render — and it must not re-save, because the stored value is
+  // the one worth keeping for when the window is wide again.
+  let raf = 0;
+  window.addEventListener("resize", () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      applySplit(split, false);
+      dirty = true;
+    });
+  });
+})();
+
 function frame() {
   requestAnimationFrame(frame);
   resizeCanvas();

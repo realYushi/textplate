@@ -131,6 +131,20 @@ stripes on a printed keychain and as a solid blob at 16 px. The
 text-presentation heart is one plain contour. (The hatch is how Noto Emoji
 expresses colour in a monochrome face; 86 of 3520 glyphs use it.)
 
+## Panel and canvas
+
+The boundary between the settings panel and the 3D stage is draggable. Drag it,
+arrow-key it once it has focus (<kbd>←</kbd>/<kbd>→</kbd>, or <kbd>↑</kbd>/
+<kbd>↓</kbd> once the layout is stacked, with <kbd>Shift</kbd> for a bigger
+step), or press <kbd>Home</kbd>/<kbd>End</kbd> to snap to the extreme.
+Double-click it to go back to the shipped proportions.
+
+The two orientations keep two separate memories, because a share of the width
+means nothing once the panels are stacked: the panel's pixel width for a wide
+window, the stage's percentage of the height for a narrow one. Resizing the
+window past the breakpoint does not overwrite either, so taking the app to a
+phone and back leaves the desktop layout where you left it.
+
 ## Theme
 
 Light and dark, switchable from the moon/sun button in the sidebar header or

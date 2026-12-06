@@ -67,11 +67,24 @@
     font: 13px/1.45 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .app { display: grid; grid-template-columns: 316px 1fr; height: 100%; }
+  /* A 9 px track between the panel and the stage on a wide screen, a 26 px
+     track between them on a narrow one. A real grid track rather than an
+     absolutely-positioned strip: an overlay would swallow the slice of canvas
+     it covers, and on a phone that slice is where a thumb drags the model. */
+  .app {
+    display: grid; height: 100%;
+    grid-template-columns: var(--side-w, 316px) 9px 1fr;
+    grid-template-rows: 1fr;
+  }
+  .side { grid-column: 1; grid-row: 1; }
+  .stage { grid-column: 3; grid-row: 1; }
+  .gutter { grid-column: 2; grid-row: 1; }
 
   /* ---------------- sidebar ---------------- */
   .side {
-    background: var(--panel); border-right: 1px solid var(--line);
+    /* No border on the edge the gutter sits on: the gutter draws that 1 px
+       itself, and two lines on adjacent pixels read as a 2 px seam. */
+    background: var(--panel);
     display: flex; flex-direction: column; min-height: 0;
   }
   .brand {
@@ -124,6 +137,25 @@
   }
   .modeseg button:hover { color: var(--fg); }
   .modeseg button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+
+  /* The panel can be dragged down to 240 px, where the wordmark was the thing
+     that gave way — it is the only flexible item in the brand row, so it
+     collapsed to "t…". Below 340 px the row wraps instead: the name gets its
+     own line, the segment and the theme button share the next one. Costs about
+     20 px of height and loses nothing; truncating the name to one letter was
+     worse than either. A container query, not a media query: the trigger is the
+     PANEL's width, which the window width says nothing about. Placed after the
+     rules it overrides, because it carries the same specificity and source
+     order is what decides. */
+  .side { container-type: inline-size; container-name: panel; }
+  @container panel (max-width: 340px) {
+    .dot { display: none; }
+    .brand { flex-wrap: wrap; row-gap: 8px; padding-left: 12px; padding-right: 10px; }
+    /* Full-width first line, so the segment and theme drop below it. */
+    .brand > div:first-of-type { flex: 1 0 100%; }
+    .modeseg { margin-left: 0; }
+    button.theme { margin-left: auto; }
+  }
 
   /* ---------------------------------------------------------- icon picker
    * A grid of baked outlines. Not a CSS emoji grid: the bundled Noto Emoji is
@@ -378,6 +410,35 @@
   .off { --offop: .35; opacity: var(--offop); pointer-events: none; }
   [data-theme="light"] .off { --offop: .5; }
 
+  /* ---------------- splitter ----------------
+   * The whole track is the target, not a 1 px line: 9 px is hittable with a
+   * mouse, and on a phone the track grows because the thing grabbing it is not
+   * a cursor. `touch-action: none` stops the page from reading the drag as a
+   * scroll. */
+  .gutter {
+    position: relative; z-index: 5; background: transparent;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    cursor: col-resize;
+  }
+  .gutter::after {
+    content: ""; position: absolute; background: var(--line);
+    transition: background .12s; inset: 0 auto 0 0; width: 1px;
+  }
+  .gutter:hover::after, .gutter.on::after { background: var(--accent); }
+  .gutter:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* Three dots in the middle of the strip: the one affordance that says "this
+     edge moves" without costing a label. */
+  .gutter i {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: block; opacity: .55; transition: opacity .12s;
+    width: 3px; height: 26px; border-radius: 2px; background: var(--line2);
+  }
+  .gutter:hover i, .gutter.on i { opacity: 1; }
+  @media (hover: none) and (pointer: coarse) {
+    .app { grid-template-columns: var(--side-w, 316px) 16px 1fr; }
+    .gutter i { width: 4px; height: 34px; }
+  }
+
   /* ---------------- stage ---------------- */
   .stage { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
   .bar {
@@ -502,14 +563,27 @@
     .hint { display: block; }
   }
   @media (max-width: 880px) {
-    /* The model is the thing you are making, so on a phone it gets the top of
-       the screen and the larger share of it. Panel-first left the canvas 338 px
-       of 844 — the piece rendered correctly but read as a thumbnail, and the
-       dimension chips crowded it. Rows are explicit because `order` alone
-       cannot change grid track sizes. */
-    .app { grid-template-columns: 1fr; grid-template-rows: 58vh 42vh; }
-    .side { order: 2; border-right: 0; border-top: 1px solid var(--line); }
-    .stage { order: 1; min-height: 0; }
+    /* Stacked: the stage takes the top track, the splitter the middle one, the
+       panel the rest. Explicit placement, not `order`: `order` reorders the
+       items but leaves the tracks where they were, so the rows and the content
+       would disagree.
+
+       The `min()` is for the on-screen keyboard. When a field on a phone takes
+       focus the visual viewport collapses to roughly half, and a plain 58% then
+       left the panel 184 px of which 129 px was visible list — the box being
+       typed into sat under the keyboard. Capping the stage's height so the panel
+       always keeps 200 px fixes the case that matters most, typing, without a
+       single line of JS and without touching the case where the stage is
+       deliberately small. */
+    .app {
+      grid-template-columns: 1fr;
+      grid-template-rows: min(var(--stage-h, 58%), calc(100% - 226px)) 26px 1fr;
+    }
+    .stage { grid-column: 1; grid-row: 1; min-height: 0; }
+    .gutter { grid-column: 1; grid-row: 2; cursor: row-resize; }
+    .gutter::after { inset: auto 0 0 0; width: auto; height: 1px; }
+    .gutter i { width: 34px; height: 4px; }
+    .side { grid-column: 1; grid-row: 3; }
   }
   @media (max-width: 720px) {
     .legend { display: none; }
@@ -608,6 +682,8 @@
                emoji in the text and the line-break key were all discoverable
                only by guessing. -->
           <textarea id="text" spellcheck="false" rows="3"
+                    autocomplete="off" autocorrect="off" autocapitalize="off"
+                    enterkeyhint="enter"
                     placeholder="Happy&#10;Birthday 🎂"></textarea>
         </label>
         <!-- Says only what the header does not already say. The example itself
@@ -686,7 +762,8 @@
             </label>
             <label class="row" id="icontextrow"><span id="icontextlabel">Custom emoji</span>
               <input type="text" id="icontext" placeholder="paste any emoji"
-                     maxlength="24" spellcheck="false" autocomplete="off">
+                     maxlength="24" spellcheck="false"
+                     autocomplete="off" autocorrect="off" autocapitalize="off">
             </label>
           </div>
         </div>
@@ -789,6 +866,14 @@
     </div>
   </aside>
 
+  <!-- The splitter, as its own grid track rather than an overlay: an absolutely
+       positioned strip would swallow the slice of canvas underneath it, which on
+       a phone is exactly where a thumb drags the model. It sits between the two
+       tracks it resizes, so its position IS the boundary. Vertical by default,
+       horizontal once the media query stacks the layout. -->
+  <div class="gutter" id="gutter" role="separator" tabindex="0"
+       aria-orientation="vertical" aria-label="Resize panel and canvas"><i></i></div>
+
   <main class="stage">
     <div class="bar">
       <!-- What the piece is, and the file. The width used to live here as a
@@ -826,10 +911,15 @@
       <canvas id="ov"></canvas>
       <!-- Inline editor for a dimension chip. Positioned over the canvas, so it
            appears exactly where the number being changed is. -->
-      <form class="dims" id="dimedit" hidden>
-        <input type="number" id="diminput" min="1" max="300" step="0.1" inputmode="decimal">
+      <!-- A div, not a <form>. Password managers key on a lone text-ish input
+           inside a form element and offer to fill a username, which puts the
+           password strip where the number belongs. The keyboard is still the
+           decimal pad, and Enter is wired below. -->
+      <div class="dims" id="dimedit" hidden>
+        <input type="number" id="diminput" min="1" max="300" step="0.1" inputmode="decimal"
+               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         <span class="unit">mm</span>
-      </form>
+      </div>
       <div class="warnbox" id="warnbox"></div>
       <div class="legend" id="legend"></div>
       <!-- Two wordings, one visible at a time: a phone has no right button and no
