@@ -84,7 +84,7 @@ Every tile clears the app's own 0.45 mm thin-feature probe at the default 11 mm
 icon; `_presets.mjs` measures each one and refuses to write a grid containing a
 tile that would warn the moment you clicked it. (That is why the star is `🌟`
 and not `⭐`: the five-point star is 0.44 mm at 11 mm and warns.) Anything not
-in the grid is still one paste away, and [emojipedia.org](https://emojipedia.org)
+in the grid is still one paste away, and [getemoji.com](https://getemoji.com/)
 is linked under the grid for browsing.
 
 The bundled font resolves all 3781 fully-qualified sequences, so anything you
