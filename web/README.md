@@ -235,15 +235,19 @@ slightly higher ambient so the underside of the plate does not go flat.
 
 ## Export
 
+**Generate 3MF** in the top bar is the whole export for a normal print. The 3MF
+carries one object per colour, so Bambu Studio and Orca Slicer open it with the
+filaments already assigned; select all objects and let the slicer union the
+overlap (parts interpenetrate by 0.15 mm on purpose).
+
+The other two formats are in **Advanced**, for the people who know they want
+them.
+
 | Button | File | Notes |
 | --- | --- | --- |
 | 3MF | `*.3mf` | one object per colour + `Metadata/model_settings.config` (Bambu/Orca) |
 | STL | `*.stl` | all parts merged, binary STL, millimetres |
 | OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
-
-Bambu Studio and Orca Slicer open the 3MF with the colours already assigned;
-select all objects and let the slicer union the overlap (parts interpenetrate by
-0.15 mm on purpose).
 
 ## Develop
 

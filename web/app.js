@@ -1240,7 +1240,6 @@ const initUI = () => {
   $("btn3mf").onclick = () => download("3mf");
   $("btnStl").onclick = () => download("stl");
   $("btnObj").onclick = () => download("obj");
-  $("btnAll").onclick = () => download("all");
 
   updateModeHint();
   $("mode").addEventListener("click", updateModeHint);
@@ -1319,7 +1318,7 @@ async function doBuild() {
       ICONS._font = emojiFont;
     }
     // An empty text field is a normal state while the user is retyping, not an
-    // error. Freezing the previous model was worse than useless: "Download all"
+    // error. Freezing the previous model was worse than useless: "Generate 3MF"
     // would then export geometry that is not what the panel describes.
     const hasText = !!(cfg.text ?? "").trim();
     model = hasText
@@ -1372,7 +1371,7 @@ async function doBuild() {
     }
     // Export needs something to export. Disabling the buttons says so up front;
     // a button that looks live and silently does nothing reads as broken.
-    for (const id of ["btn3mf", "btnStl", "btnObj", "btnAll"]) {
+    for (const id of ["btn3mf", "btnStl", "btnObj"]) {
       const b = $(id);
       if (b) b.disabled = emptyModel;
     }
@@ -2305,19 +2304,23 @@ let dragPending = false;
 
 /* --------------------------------------------------------------- download */
 
+const EXPORT_BTN = { "3mf": "btn3mf", stl: "btnStl", obj: "btnObj" };
+
 function download(kind) {
   if (!parts3d.length || emptyModel) return;
   const stem = slug((cfg.name || cfg.text.split("\n")[0] || "keychain")) || "keychain";
-  const btn = $("btnAll");
+  const btn = $(EXPORT_BTN[kind]);
   const label = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "…";
+  // Say what is happening, not just that something is. The 3MF is a zip of the
+  // whole model and takes long enough to notice on a big design.
+  btn.textContent = kind === "3mf" ? "Generating…" : "…";
   // let the button repaint before the (synchronous) encoder runs
   setTimeout(() => {
     try {
-      if (kind === "3mf" || kind === "all") saveBlob(new Blob([to3MF(parts3d, cfg.text)], { type: "model/3mf" }), `${stem}.3mf`);
-      if (kind === "stl" || kind === "all") saveBlob(new Blob([toBinarySTL(mergeMeshes(parts3d.map((p) => p.mesh)))], { type: "model/stl" }), `${stem}.stl`);
-      if (kind === "obj" || kind === "all") {
+      if (kind === "3mf") saveBlob(new Blob([to3MF(parts3d, cfg.text)], { type: "model/3mf" }), `${stem}.3mf`);
+      if (kind === "stl") saveBlob(new Blob([toBinarySTL(mergeMeshes(parts3d.map((p) => p.mesh)))], { type: "model/stl" }), `${stem}.stl`);
+      if (kind === "obj") {
         saveBlob(new Blob([toOBJ(parts3d)], { type: "text/plain" }), `${stem}.obj`);
         saveBlob(new Blob([toMTL(parts3d)], { type: "text/plain" }), `${stem}.mtl`);
       }

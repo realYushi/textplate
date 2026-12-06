@@ -347,7 +347,10 @@
     white-space: nowrap; transition: background .12s, border-color .12s;
   }
   button.btn:hover { border-color: var(--line2); background: var(--panel3); }
-  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentfg); }
+  /* 118 px floor because the busy label is "Generating…" and the idle one is a
+     couple of words: without it the button reflows and the bar jumps right at
+     the moment the user is watching it. */
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentfg); min-width: 118px; }
   button.btn.primary:hover { filter: brightness(1.07); }
   button.btn:disabled { opacity: .55; cursor: progress; }
   .vbtns { display: flex; gap: 3px; background: var(--panel2); border: 1px solid var(--line);
@@ -434,6 +437,10 @@
     .bar { flex-wrap: wrap; row-gap: 7px; min-height: 0; }
     .sizebar { order: -1; flex: 1 0 100%; }
     .stat { flex: 1 1 100%; }
+    /* The primary action lands alone on the third row, so push it to the same
+       edge it sits on at every other width rather than leaving it stranded at
+       the left under the status text. */
+    button.btn.primary { margin-left: auto; }
     .spacer { display: none; }
   }
   /* Respect the OS setting. The transforms here are 2-4 px presses and 12 ms
@@ -467,6 +474,7 @@
   body.adv label.row[data-adv] { display: block; }
   body.adv label.chk[data-adv] { display: flex; }
   body.adv div[data-adv] { display: block; }
+  body.adv button[data-adv] { display: inline-block; }
   /* In simple mode there is nothing worth tabbing between, so the three pages
      become one scroll and the tab strip disappears. */
   body:not(.adv) #tabs { display: none; }
@@ -727,10 +735,14 @@
         <button id="btnFront" title="Look from the front">front</button>
         <button id="btnSpin" title="Turntable">spin</button>
       </div>
-      <button class="btn" id="btn3mf" title="3MF with per-part filaments">3MF</button>
-      <button class="btn" id="btnStl">STL</button>
-      <button class="btn" id="btnObj">OBJ</button>
-      <button class="btn primary" id="btnAll">Download all</button>
+      <!-- One export in the bar. 3MF is the format that carries the colours
+           into the slicer, so it is the one every print needs; STL and OBJ are
+           for the people who know they want them, and live in Advanced. Their
+           `data-adv` is restored to the button's own display type by the rule
+           below, because the generic `div[data-adv]` selector misses it. -->
+      <button class="btn" id="btnStl" data-adv title="All parts merged, for slicers without multi-material 3MF">STL</button>
+      <button class="btn" id="btnObj" data-adv title="Colour groups, for Blender and PrusaSlicer">OBJ</button>
+      <button class="btn primary" id="btn3mf" title="Generate a 3MF with one object per filament">Generate 3MF</button>
     </div>
     <div class="viewwrap">
       <canvas id="cv"></canvas>
