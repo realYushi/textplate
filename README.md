@@ -217,3 +217,12 @@ MakerWorld's DynaPuff is a Google Font: download the TTF and pass
 
 See `keygen/model.py` — `Config` is the single source of truth; the CLI flags
 and the JSON file both map 1:1 onto its fields.
+
+---
+
+## Licence
+
+No licence has been chosen for this repository yet, so all rights are reserved
+by default. The third-party code and fonts bundled with it are a separate
+matter, and their notices are in
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
