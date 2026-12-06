@@ -13,3 +13,6 @@ result.json
 
 # `cf deploy` scratch output (the deploy itself needs no committed state)
 .cloudflare/
+
+# only needed to run `cf deploy`; the app itself has no runtime dependencies
+node_modules/

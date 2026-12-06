@@ -2,8 +2,11 @@
   "name": "textplate",
   "private": true,
   "type": "module",
-  "description": "Static site name for `cf deploy`. This package has no dependencies: the browser app vendors its libraries and web/build.mjs uses nothing from npm.",
+  "description": "Deploy config for textplate: the browser app has no runtime dependencies (it vendors its libraries), so `cf` is the only dev dependency and it exists only to deploy.",
   "scripts": {
     "build": "node web/build.mjs"
+  },
+  "devDependencies": {
+    "cf": "^1.0.0-rc.7"
   }
 }
