@@ -1,0 +1,63 @@
+name: Pages
+
+# The browser app is generated, not committed: `web/dist/` is gitignored because
+# it is 2.5 MB of inlined fonts, and checking it in would mean committing a new
+# copy of every font on every unrelated change. So the site is built here from
+# source on each push, and the artefact is what gets published.
+on:
+  push:
+    branches: [main]
+    # A docs-only or Python-only change cannot move the browser app, but the
+    # build is 6 s and this filter would be one more thing to keep correct.
+    # Left unfiltered on purpose.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time, and let an in-flight deploy finish: cancelling it
+# mid-publish is how a site ends up serving a half-uploaded artefact.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # No `npm install`: build.mjs has no dependencies and the app vendors
+      # Clipper/opentype.js/earcut/fflate. There is no lockfile to cache and no
+      # supply chain to pull in for a static file.
+      - name: Build the single-file app
+        run: node web/build.mjs
+
+      # The test is the reason to trust the artefact: a stale icons.js or a
+      # broken extrude produces a page that loads and draws the wrong keychain,
+      # which no build error would catch. 25 s.
+      - name: Check the app it just built
+        run: node web/_test.mjs
+
+      - name: Check the icon grid is current
+        run: node web/_presets.mjs --check
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
