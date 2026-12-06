@@ -51,8 +51,8 @@ Live at **https://realyushi.github.io/textplate/**, published by
 runs the watertight-mesh test against the artefact it just built, and publishes
 `web/dist/`. No `npm install`, no lockfile, no secrets.
 
-Also at **https://textplate.realyushi.workers.dev/**, the same bytes as an
-assets-only Cloudflare Worker, deployed by hand with `cf deploy web/dist`.
+Also at **https://textplate.yushi91.com/**: the same bytes as an assets-only
+Cloudflare Worker, deployed with `cf deploy web/dist`.
 
 To host it somewhere else instead, upload `web/dist/` to any static host. The
 build writes both `textplate.html` and `index.html`, so a host that serves

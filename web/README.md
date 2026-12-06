@@ -290,7 +290,7 @@ Two hosts are already set up and both serve the same bytes:
 | | URL | how |
 | --- | --- | --- |
 | GitHub Pages | **https://realyushi.github.io/textplate/** | `.github/workflows/pages.yml`, on every push to `main` |
-| Cloudflare | **https://textplate.realyushi.workers.dev/** | `cf deploy web/dist`, run by hand |
+| Cloudflare | **https://textplate.yushi91.com/** | `cf deploy web/dist`, run by hand |
 
 There is nothing to host but one file. The app has no server-side code, no API
 calls, no cookies, and no build step on the host; the only browser storage it
@@ -299,14 +299,19 @@ on their own machine. Any static host works, and so does `file://`.
 
 ```bash
 node build.mjs                     # writes dist/index.html + dist/textplate.html
-cf deploy web/dist                 # Cloudflare (assets-only Worker)
-npx wrangler pages deploy dist     # Cloudflare Pages, if you prefer that product
+cf deploy web/dist                 # Cloudflare, custom domain from cloudflare.config.ts
 ```
 
-`cf deploy` needs the root `package.json` for its `name` field: without it the
-Worker is named after the project directory, which would deploy this as
-`keychain-gen`. That is the only thing the file is for, and it lists no
-dependencies because there are none to list.
+`cloudflare.config.ts` holds the Worker name and the domain, because
+`cf deploy` takes the name from there (or from `package.json`, or the directory
+name) and attaches a custom domain only through that file. A DNS CNAME pointing
+at a `workers.dev` hostname does not work — it proxies to itself and returns
+522.
+
+Setting `domains` disables the `workers.dev` route for that deployment, so there
+is one canonical URL rather than two. The Pages site and this one are both
+live and serve identical bytes; Pages rebuilds on every push, Cloudflare is
+deployed by hand.
 
 Cloudflare Pages, GitHub Pages, Netlify, Vercel, S3 + CloudFront, and `python3
 -m http.server` are all the same exercise: serve `dist/` and open `/`. No
