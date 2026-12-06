@@ -230,15 +230,31 @@ def build(cfg: Config) -> Build:
         raise ValueError(f"unknown mode {mode!r} (raised|engraved|floating)")
 
     # ---- global fit -----------------------------------------------------
-    # horizontal space consumed by anything that is not text
+    # Horizontal space consumed by anything that is not text and does not scale
+    # with it: the plate outline, and the keyring lug.
     reserve = 2 * cfg.outline if cfg.mode != "floating" else 0.0
     if cfg.ring and cfg.mode != "floating" and cfg.ring_side in ("left", "right"):
         reserve += 2 * (cfg.ring_hole / 2 + cfg.ring_wall) - 1.0
+    # Icons on the left or right sit inside the width the cap is about. They are
+    # placed at `icon_size * f` but their gap is a constant, so the width is
+    # `f * (tw + n * icon_size) + n * gap + reserve` and the cap must be solved
+    # for f rather than approximated. Leaving icons out entirely let
+    # `--max-width 40` return a 62 mm keychain: the fit shrank the text alone and
+    # then added a full-size icon beside it.
+    sides = 0
+    for side, name in icon_slots(cfg).items():
+        if name and side in ("left", "right"):
+            sides += 1
     fit = 1.0
     if cfg.max_width > 0:
         tw = text_geom.bounds[2] - text_geom.bounds[0]
-        if tw + reserve > cfg.max_width:
-            fit = max(0.05, (cfg.max_width - reserve) / tw)
+        # `icon_size` is an upper bound on the drawn width (a moon is 14.8 mm of
+        # its 16 mm box), so the fit comes out slightly conservative — which is
+        # the right direction for a cap.
+        span = tw + sides * cfg.icon_size
+        fixed = reserve + sides * cfg.icon_gap
+        if span + fixed > cfg.max_width:
+            fit = max(0.05, (cfg.max_width - fixed) / span)
     f = fit * cfg.scale
     if abs(f - 1.0) > 1e-9:
         text_geom = shapely.affinity.scale(text_geom, xfact=f, yfact=f)
@@ -399,6 +415,16 @@ def build(cfg: Config) -> Build:
         "mode": mode,
         "parts": [(p.name, p.color, round(p.z0, 2), round(p.z1, 2)) for p in parts],
     }
+    # A max_width is an upper bound, so say so when it is missed. The fit above
+    # solves for it, but the estimate uses `icon_size` as the icon's width and
+    # the glyph may be wider than its box, the outline may be wider than 2*outline
+    # on a sharp corner, and the lug reserve is approximate. The web app already
+    # reports this; the CLI was silent while returning 62 mm for a 40 mm cap.
+    if cfg.max_width > 0 and info["plate_w"] > cfg.max_width + 0.05:
+        warn.append(
+            f"could not fit within max_width={cfg.max_width:g} mm "
+            f"(got {info['plate_w']:.1f} mm) — lower icon_size or size_line1"
+        )
     return Build(parts=parts, base_2d=base, relief_2d=relief, info=info, warnings=warn)
 
 

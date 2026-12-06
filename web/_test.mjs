@@ -96,6 +96,13 @@ const cases = {
   "two icons": { icons: { left: "⭐", right: "", top: "", bottom: "🎂" } },
   "max width": { maxWidth: 40, text: "Bartholomew" },
   "max width+icon": { maxWidth: 42, text: "Bartholomew", icon: "star", iconSize: 12 },
+  // Icons sit INSIDE the width the cap is about, so a cap that ignored them
+  // returned a 62 mm keychain for `max_width=40`. Asserting the bound on a
+  // four-slot build is what keeps that from coming back.
+  "max width+four": {
+    maxWidth: 44, text: "Bartholomew", iconSize: 10,
+    icons: { left: "😀", right: "🐻", top: "🌙", bottom: "🎁" },
+  },
   "no icon": { icon: "none" },
 };
 

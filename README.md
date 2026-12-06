@@ -67,7 +67,7 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | `--line-gap` | `0.8` | extra gap between lines in mm |
 | `--align` | `center` | `left` / `center` / `right` |
 | `--uppercase` | off | force uppercase |
-| `--max-width` | `0` | shrink the design to fit this width (off) |
+| `--max-width` | `0` | shrink the design to fit this width (off). Counts the outline, the keyring lug and any left/right icon; warns instead of overshooting silently |
 | `--icons` | `{}` | JSON map of side to icon, e.g. `'{"left":"heart","top":"moon"}'` — four slots, one per side |
 | `--icon` | `none` | see `keygen icons`; these names also load in the web app. Legacy single slot: folded onto `--icon-side` when `--icons` is empty |
 | `--icon-side` | `left` | `left` / `right` / `top` / `bottom` — which slot `--icon` fills |
