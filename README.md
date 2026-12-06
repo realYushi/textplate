@@ -53,31 +53,31 @@ Common flags (`make` and `batch` both accept every `Config` field):
 
 | flag | default | meaning |
 | --- | --- | --- |
-| `--text` | `Hello` | text; `\n` starts a new line |
+| `--text` | `Happy Birthday\nMy Sweetheart` | text; `\n` starts a new line |
 | `--font` | `Arial Black` | font name, file name or path (see `keygen fonts`) |
 | `--size-line1` | `7.5` | em size in mm (OpenSCAD `text(size=)` semantics) |
-| `--size-line2` | `5.0` | size of lines 2+ when `--no-size-auto` |
-| `--outline` | `2.0` | plate margin around the text (mm) |
+| `--size-line2` | `9.0` | size of lines 2+ when `--no-size-auto` |
+| `--outline` | `2.6` | plate margin around the text (mm) |
 | `--base-height` | `3.0` | plate thickness (mm) |
 | `--raise-height` | `0.8` | relief height above the plate (mm) |
 | `--mode` | `raised` | `raised` / `engraved` / `floating` |
 | `--inlay` | off | engraved mode: add a flush coloured inlay part |
 | `--curve-deg` | `0` | bend the text along an arc |
 | `--letter-spacing` | `0` | extra tracking in mm |
-| `--line-gap` | `0` | extra gap between lines in mm |
+| `--line-gap` | `0.8` | extra gap between lines in mm |
 | `--align` | `center` | `left` / `center` / `right` |
 | `--uppercase` | off | force uppercase |
 | `--max-width` | `0` | shrink the design to fit this width (off) |
-| `--icon` | `none` | see `keygen icons` |
+| `--icon` | `none` | see `keygen icons`; these names also load in the web app |
 | `--icon-side` | `left` | `left` / `right` / `top` / `bottom` |
-| `--icon-size` | `12` | icon size in mm |
+| `--icon-size` | `16` | icon size in mm |
 | `--ring` / `--no-ring` | on | keyring tab |
 | `--ring-style` | `tab` | `tab` / `slot` / `hole` |
 | `--ring-side` | `left` | `left` / `right` / `top` |
 | `--ring-hole` | `4.0` | hole diameter mm |
-| `--ring-wall` | `2.0` | material around the hole mm |
+| `--ring-wall` | `2.4` | material around the hole mm |
 | `--magnet` | off | drill magnet pockets in the underside |
-| `--magnet-diameter`, `--magnet-depth`, `--magnet-count`, `--magnet-spacing` | `6.0`, `2.0`, `1`, `20` | pocket geometry |
+| `--magnet-diameter`, `--magnet-depth`, `--magnet-count`, `--magnet-spacing` | `6.0`, `2.0`, `1`, `14.0` | pocket geometry |
 | `--base-color`, `--text-color`, `--icon-color` | `#D6202A`, `#FFFFFF`, `#FFFFFF` | hex colours — red, white, blue `#1B4EA0`, black `#1A1A1A` are the filaments on hand |
 | `-o/--out`, `-n/--name` | `./out`, `keychain` | output location |
 | `--config` | — | start from a saved JSON config |
