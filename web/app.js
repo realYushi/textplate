@@ -171,6 +171,9 @@ function migrateCfg(saved, out) {
   if (folded && folded.icons) out.icons = cleanIcons(folded.icons);
   delete out.icon;
   delete out.iconSide;
+  // The retired mode is folded on the SAVED object too: merging in the defaults
+  // first would hide it, since `mode` is always present afterwards.
+  if (saved && saved.mode === "floating") out.mode = "raised";
   return out;
 }
 
@@ -1001,7 +1004,6 @@ function updateModeHint() {
   const hints = {
     raised: "Raised text on a coloured plate — 2 filaments, no supports.",
     engraved: "Text carved into the plate and filled flush with the text colour — 2 filaments.",
-    floating: "Just the letters as one solid — no plate, no tab.",
   };
   $("modehint").textContent = hints[cfg.mode] || "";
 
@@ -1009,8 +1011,6 @@ function updateModeHint() {
   // enabled-but-ignored control is worse than no control at all.
   //   raised   → relief height is the text height above the plate
   //   engraved → the same field is the carve depth
-  //   floating → no plate, so plate height / inlay / relief are all unused
-  const floating = cfg.mode === "floating";
   const engraved = cfg.mode === "engraved";
   const dim = (el, off) => {
     if (!el) return;
@@ -1019,8 +1019,6 @@ function updateModeHint() {
     el.style.pointerEvents = "";
   };
   dim($("inlaywrap"), !engraved);
-  dim($("raiseRow"), floating);
-  dim($("baseHeight").closest(".row"), floating);
   const label = $("raiseRow").querySelector("span");
   if (label && label.firstChild) {
     label.firstChild.textContent = engraved ? "Engrave depth " : "Relief height ";

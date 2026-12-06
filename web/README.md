@@ -231,7 +231,6 @@ slightly higher ambient so the underside of the plate does not go flat.
 - **Build modes**
   - *Raised* — colour plate with the text standing proud (2 filaments).
   - *Engraved* — text cut into the plate; optional flush inlay in a second colour.
-  - *No plate* — just the text outline as a solid.
 - **Icons are emoji** — a 40-tile palette of bold presets, or type *any* emoji
   into the box in Advanced. There is no separate icon artwork to maintain: the
   tiles are baked from the same placed outline the model extrudes (and `_test.mjs`

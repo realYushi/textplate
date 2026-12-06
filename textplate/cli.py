@@ -87,10 +87,12 @@ def _overrides_from_args(args: argparse.Namespace) -> dict:
     return overrides
 
 
-def _cfg_from_args(args: argparse.Namespace) -> Config:
+def _cfg_from_args(args: argparse.Namespace, notes: list[str] | None = None) -> Config:
     cfg = Config()
     if getattr(args, "config", None):
-        cfg = Config.load(args.config)
+        # `notes` is how a migrated config says what it had to change, rather
+        # than loading as a different design in silence.
+        cfg = Config.load(args.config, notes)
     overrides = _overrides_from_args(args)
     if getattr(args, "text", None) is not None:
         # allow "line one\nline two" from the shell
@@ -157,8 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "make":
+        notes: list[str] = []
         try:
-            cfg = _cfg_from_args(args)
+            cfg = _cfg_from_args(args, notes)
             # `--json` is documented as machine-readable output, so the human
             # report has to stay off stdout: it used to precede the JSON and
             # make `... | jq` fail on line 1.
@@ -166,12 +169,14 @@ def main(argv: list[str] | None = None) -> int:
         except USER_ERRORS as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
+        for n in notes:
+            print(f"note: {n}", file=sys.stderr)
         if args.json:
             print(
                 json.dumps(
                     {
                         "info": result["info"],
-                        "warnings": result["warnings"],
+                        "warnings": result["warnings"] + notes,
                         "files": result["files"],
                         "seconds": round(result["seconds"], 3),
                     },

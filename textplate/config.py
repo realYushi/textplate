@@ -75,6 +75,21 @@ def to_web(cfg: Config) -> dict:
     return out
 
 
+def _migrate_mode(out: dict, notes: list[str]) -> None:
+    """Drop the retired `floating` mode from a config that still says it.
+
+    Removed rather than kept as a fourth valid mode: it produced a part with no
+    plate, so "plate margin", "plate height", the magnets and the keyring tab
+    were all silently inert in it — four controls that look live and do nothing.
+    A design saved in that mode is a shape this program no longer makes, and
+    raising to `raised` is the nearest thing it does make. Saying so in a note
+    is the difference between a migration and a surprise.
+    """
+    if out.get("mode") == "floating":
+        out["mode"] = "raised"
+        notes.append("mode 'floating' was removed — using 'raised'")
+
+
 def from_web(data: dict, notes: list[str] | None = None) -> Config:
     """Read a config the web app wrote, folding it onto `Config`.
 
@@ -116,6 +131,7 @@ def from_web(data: dict, notes: list[str] | None = None) -> Config:
     out = _fold_legacy_icon(out)
     if isinstance(out.get("icons"), dict):
         out["icons"] = dict(out["icons"])
+    _migrate_mode(out, notes)
     return Config(**out)
 
 
@@ -153,4 +169,6 @@ def load_data(data: dict, notes: list[str] | None = None) -> Config:
         return from_web(data, notes)
     known = {f.name for f in fields(Config)}
     folded = _fold_legacy_icon(data)
-    return Config(**{k: v for k, v in folded.items() if k in known})
+    out = {k: v for k, v in folded.items() if k in known}
+    _migrate_mode(out, notes if notes is not None else [])
+    return Config(**out)

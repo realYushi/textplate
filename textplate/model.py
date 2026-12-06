@@ -50,7 +50,7 @@ class Config:
     base_color: str = "#D6202A"
 
     # ---- text relief ----------------------------------------------------
-    mode: str = "raised"  # raised | engraved | floating
+    mode: str = "raised"  # raised | engraved
     raise_height: float = 0.8
     text_color: str = "#FFFFFF"
     inlay: bool = False  # engraved only: fill the recess floor with text_color
@@ -268,14 +268,14 @@ def build(cfg: Config) -> Build:
     text_geom = shapely.union_all(shaped.lines)
 
     mode = cfg.mode
-    if mode not in ("raised", "engraved", "floating"):
-        raise ValueError(f"unknown mode {mode!r} (raised|engraved|floating)")
+    if mode not in ("raised", "engraved"):
+        raise ValueError(f"unknown mode {mode!r} (raised|engraved)")
 
     # ---- global fit -----------------------------------------------------
     # Horizontal space consumed by anything that is not text and does not scale
     # with it: the plate outline, and the keyring lug.
-    reserve = 2 * cfg.outline if cfg.mode != "floating" else 0.0
-    if cfg.ring and cfg.mode != "floating" and cfg.ring_side in ("left", "right"):
+    reserve = 2 * cfg.outline
+    if cfg.ring and cfg.ring_side in ("left", "right"):
         reserve += 2 * (cfg.ring_hole / 2 + cfg.ring_wall) - 1.0
     # Icons on the left or right sit inside the width the cap is about. They are
     # placed at `icon_size * f` but their gap is a constant, so the width is
@@ -380,9 +380,7 @@ def build(cfg: Config) -> Build:
         warn.append(f"engrave depth clamped to {clamped:.2f} mm (keep a 0.4 mm floor)")
         cfg = cfg.update(raise_height=clamped)
 
-    if mode == "floating":
-        parts.append(Part("text", relief, 0.0, h, cfg.text_color))
-    elif mode == "engraved":
+    if mode == "engraved":
         depth = cfg.raise_height
         floor_z = h - depth
         parts.append(Part("base", base, 0.0, floor_z + OV, cfg.base_color))
@@ -407,9 +405,7 @@ def build(cfg: Config) -> Build:
             parts.append(Part("icon", icon_geom, h - OV, h + ih, cfg.icon_color))
 
     # ---- magnet pockets -------------------------------------------------
-    if cfg.magnet and mode == "floating":
-        warn.append("floating mode has no plate — magnet pockets skipped")
-    if cfg.magnet and mode != "floating":
+    if cfg.magnet:
         r = cfg.magnet_diameter / 2
         minx, miny, maxx, maxy = base.bounds
         cy = (miny + maxy) / 2
@@ -434,8 +430,6 @@ def build(cfg: Config) -> Build:
     # ---- sanity checks --------------------------------------------------
     if mode == "raised" and 0 < cfg.raise_height < 0.4:
         warn.append("raise_height < 0.4 mm is thinner than a single extrusion line")
-    if cfg.ring and mode == "floating":
-        warn.append("floating mode ignores the keyring tab (no plate to attach it to)")
     if cfg.ring and cfg.ring_wall < 2.0:
         warn.append(f"ring_wall {cfg.ring_wall} mm is thin for a keyring (≥2.4 mm recommended)")
     if cfg.ring and cfg.ring_hole < 3.0:

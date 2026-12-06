@@ -903,6 +903,20 @@ export const WEB_ONLY = [
 ];
 
 /** A CLI config object as this app's cfg, plus a note per dropped key. */
+/**
+ * The retired `floating` mode, folded onto `raised` with a note.
+ *
+ * Same reason as `_migrate_mode` in `textplate/config.py`: a design saved in
+ * that mode is a shape this program no longer makes, and there is no control
+ * left to change it back. Mirrored here because a web-format config never goes
+ * through the Python reader.
+ */
+export function migrateMode(cfg, notes = []) {
+  if (!cfg || typeof cfg !== "object" || cfg.mode !== "floating") return cfg;
+  notes.push("mode 'floating' was removed — using 'raised'");
+  return { ...cfg, mode: "raised" };
+}
+
 export function fromPython(data, notes = []) {
   if (!data || typeof data !== "object") throw new Error("config must be a JSON object");
   const out = { ...DEFAULTS };
@@ -933,7 +947,7 @@ export function fromPython(data, notes = []) {
   // Old CLI files carry one `icon` + `icon_side`; fold them like a saved config.
   const folded = foldLegacyIcon(src);
   if (folded && folded.icons) out.icons = cleanIcons(folded.icons);
-  return out;
+  return migrateMode(out, notes);
 }
 
 export function looksLikePython(data) {
@@ -1153,9 +1167,10 @@ function buildOnce(cfg, font, opts = {}) {
 
   // ---- fit to max width (leave room for margins and the keyring tab)
   const mode = c.mode;
-  if (!["raised", "engraved", "floating"].includes(mode)) throw new Error(`bad mode ${mode}`);
-  let reserve = mode === "floating" ? 0 : 2 * c.outline;
-  if (c.ring && mode !== "floating" && (c.ringSide === "left" || c.ringSide === "right")) {
+  if (!["raised", "engraved"].includes(mode)) throw new Error(`bad mode ${mode}`);
+  // The plate margin is always there now: every mode makes a plate.
+  let reserve = 2 * c.outline;
+  if (c.ring && (c.ringSide === "left" || c.ringSide === "right")) {
     // The ear overlaps the plate by 1.2 mm (see _make_ear), so it adds less
     // than its full diameter — but the closing pass rounds the outline
     // outwards, which eats that saving back and then some. Measured: the
@@ -1198,7 +1213,7 @@ function buildOnce(cfg, font, opts = {}) {
 
   // ---- keyring ear
   let ear = null, hole = null;
-  if (c.ring && mode !== "floating") {
+  if (c.ring) {
     const rOut = c.ringHole / 2 + c.ringWall;
     const off = c.outline + rOut - 1.2;
     const b = bounds(relief);
@@ -1208,8 +1223,6 @@ function buildOnce(cfg, font, opts = {}) {
     else if (c.ringSide === "top") { cx = (b.x0 + b.x1) / 2; cy = b.y1 + off; }
     else throw new Error(`bad ringSide ${c.ringSide}`);
     [ear, hole] = makeEar(c, cx, cy, rOut, c.ringSide);
-  } else if (c.ring && mode === "floating") {
-    warn.push("floating mode ignores the keyring tab (no plate to attach it to)");
   }
 
   // ---- plate
@@ -1270,9 +1283,7 @@ function buildOnce(cfg, font, opts = {}) {
     warn.push(`engrave depth clamped to ${c.raiseHeight.toFixed(2)} mm (keep a 0.4 mm floor)`);
   }
 
-  if (mode === "floating") {
-    parts.push({ name: "text", polys: relief, z0: 0, z1: h, color: c.textColor });
-  } else if (mode === "engraved") {
+  if (mode === "engraved") {
     const depth = c.raiseHeight;
     const floorZ = h - depth;
     parts.push({ name: "base", polys: base, z0: 0, z1: floorZ + OV, color: c.baseColor });
@@ -1302,8 +1313,7 @@ function buildOnce(cfg, font, opts = {}) {
   }
 
   // ---- magnet pockets
-  if (c.magnet && mode === "floating") warn.push("floating mode has no plate — magnet pockets skipped");
-  if (c.magnet && mode !== "floating") {
+  if (c.magnet) {
     const r = c.magnetDiameter / 2;
     const b = bounds(base);
     const cy = (b.y0 + b.y1) / 2;
@@ -1355,7 +1365,7 @@ function buildOnce(cfg, font, opts = {}) {
   // Scaling the hole protects the WALL but can still push the hole below what a
   // split ring needs; pinning it protects the HOLE but thins the wall. Warn on
   // whichever is actually marginal rather than only on the pinned case.
-  if (!fast && c.ring && mode !== "floating") {
+  if (!fast && c.ring) {
     // `c` is ALREADY scaled by objK at this point (scaleCfgLengths ran above),
     // so multiplying again applied the scale twice: at a 40 mm target a 4 mm
     // hole was reported as 1.9 mm instead of 2.7 mm.
@@ -1371,7 +1381,7 @@ function buildOnce(cfg, font, opts = {}) {
   // is the one measurement in this whole design that is fixed by something
   // outside the print.
   let holeInfo = null;
-  if (hole && c.ring && mode !== "floating") {
+  if (hole && c.ring) {
     const hb = bounds([hole]);
     holeInfo = {
       cx: round((hb.x0 + hb.x1) / 2),

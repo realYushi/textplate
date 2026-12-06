@@ -142,6 +142,22 @@ class ConfigMapTest(unittest.TestCase):
         self.assertFalse(looks_like_web({}))
         self.assertFalse(looks_like_web({"_": 1, "A": 2}))
 
+    def test_the_retired_floating_mode_becomes_raised(self):
+        """A design saved in `floating` still loads, as something we can make.
+
+        The mode is gone because a part with no plate left four controls live
+        and inert. Refusing to load the file would be worse than changing one
+        field and saying so.
+        """
+        for data, label in (
+            ({"text": "Zed", "mode": "floating"}, "CLI spelling"),
+            ({"text": "Zed", "mode": "floating", "sizeLine1": 8.0}, "web spelling"),
+        ):
+            notes: list[str] = []
+            cfg = load_data(data, notes)
+            self.assertEqual(cfg.mode, "raised", label)
+            self.assertTrue(any("floating" in n for n in notes), f"{label}: no note, got {notes}")
+
     def test_load_reads_either_format_off_disk(self):
         """`Config.load` is the one entry point both formats go through."""
         import tempfile

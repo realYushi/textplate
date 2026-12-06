@@ -80,7 +80,6 @@ const cases = {
   // where it is turned off — that is what a single-filament print needs.
   "engraved no inlay": { mode: "engraved", inlay: false },
   "engraved+inlay": { mode: "engraved", inlay: true },
-  "floating": { mode: "floating", text: "LUCY" },
   "magnet": { magnet: true, magnetCount: 2 },
   "magnet 4": { magnet: true, magnetCount: 4, magnetSpacing: 8, magnetDiameter: 4 },
   "engraved+magnet": { mode: "engraved", magnet: true, magnetCount: 3, magnetSpacing: 12 },
@@ -446,6 +445,26 @@ for (const [name, cfg] of Object.entries(cases)) {
     console.log(`FAIL  icon slots        ${problems.slice(0, 5).join("; ")}` + (problems.length > 5 ? ` (+${problems.length - 5} more)` : ""));
   } else {
     console.log(`PASS  icon slots        four independent sides, legacy config still loads, words still warn`);
+  }
+}
+
+/* ---- the retired floating mode still loads, onto `raised` ---------------- */
+{
+  const problems = [];
+  const notes = [];
+  const out = core.fromPython({ text: "Zed", mode: "floating" }, notes);
+  if (out.mode !== "raised") problems.push(`mode stayed ${JSON.stringify(out.mode)}`);
+  if (!notes.some((n) => n.includes("floating"))) problems.push(`no note, got ${JSON.stringify(notes)}`);
+  // A raised config is untouched, and gets no note about a mode it never used.
+  const quiet = [];
+  const same = core.fromPython({ text: "Zed", mode: "raised" }, quiet);
+  if (same.mode !== "raised") problems.push("raised was changed");
+  if (quiet.length) problems.push(`raised produced ${JSON.stringify(quiet)}`);
+  if (problems.length) {
+    failures++;
+    console.log("FAIL  retired mode      " + problems.join("; "));
+  } else {
+    console.log("PASS  retired mode      floating configs load as raised, with a note");
   }
 }
 

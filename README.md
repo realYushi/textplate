@@ -87,7 +87,7 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | `--outline` | `2.6` | plate margin around the text (mm) |
 | `--base-height` | `3.0` | plate thickness (mm) |
 | `--raise-height` | `0.8` | relief height above the plate (mm) |
-| `--mode` | `raised` | `raised` / `engraved` / `floating` |
+| `--mode` | `raised` | `raised` / `engraved` |
 | `--inlay` | off | engraved mode: add a flush coloured inlay part |
 | `--curve-deg` | `0` | bend the text along an arc |
 | `--letter-spacing` | `0` | extra tracking in mm |
@@ -141,8 +141,10 @@ it. Two filaments, no supports, nothing to align.
 `--inlay` a separate part sits flush in the cavities, so the *first* layers of the
 cavity print in a second colour (a cheap way to get an inlay look with one AMS).
 
-**floating** — the text outline itself is the solid; no plate, no margins. Use it
-for delicate single-colour keychains.
+There is no "no plate" mode. It existed as `floating` and was removed: a part
+with no plate made the margin, the plate height, the magnets and the keyring tab
+all silently inert, which is four controls that look live and do nothing. A
+config saved in that mode still loads and is raised, with a note.
 
 The keyring tab merges into the plate outline and travels with it. `tab` gives a
 paddle with a round hole, `slot` a rectangular window (fits flat split rings),
