@@ -18,6 +18,11 @@ from . import __version__
 from .model import Config
 from .pipeline import render
 
+# Failures the model raises for a config a human can fix (empty text, an
+# unknown mode, a font that is not installed). A traceback is not the answer to
+# "you left the text box empty"; one line and a non-zero exit is.
+USER_ERRORS = (ValueError, FileNotFoundError)
+
 
 def _add_overrides(p: argparse.ArgumentParser) -> None:
     """Expose every non-text Config field as a CLI flag."""
@@ -134,8 +139,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "make":
-        cfg = _cfg_from_args(args)
-        result = render(cfg)
+        try:
+            cfg = _cfg_from_args(args)
+            # `--json` is documented as machine-readable output, so the human
+            # report has to stay off stdout: it used to precede the JSON and
+            # make `... | jq` fail on line 1.
+            result = render(cfg, verbose=not args.json)
+        except USER_ERRORS as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         if args.json:
             print(
                 json.dumps(
@@ -151,15 +163,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "batch":
-        base = Config.load(args.config) if args.config else Config()
-        if getattr(args, "out", None):
-            base = base.update(out_dir=args.out)
-        overrides = _overrides_from_args(args)
-        lines = [
-            ln.strip()
-            for ln in open(args.file, encoding="utf-8").read().splitlines()
-            if ln.strip()
-        ]
+        try:
+            base = Config.load(args.config) if args.config else Config()
+            if getattr(args, "out", None):
+                base = base.update(out_dir=args.out)
+            overrides = _overrides_from_args(args)
+            lines = [
+                ln.strip()
+                for ln in open(args.file, encoding="utf-8").read().splitlines()
+                if ln.strip()
+            ]
+        except USER_ERRORS as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         if args.max_items:
             lines = lines[: args.max_items]
         ok = fail = 0

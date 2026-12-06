@@ -82,7 +82,10 @@ Common flags (`make` and `batch` both accept every `Config` field):
 Every design also writes `<name>.json`, so `--config out/keychain.json` reproduces
 it (edit the JSON, then re-run).
 
-`make --json` prints the full result (info, warnings, files) as JSON for scripts.
+`make --json` prints the full result (info, warnings, files) as JSON for scripts,
+and nothing else — stdout carries only the JSON, so `| jq` works. Errors a config
+can cause (empty text, an unknown `--mode`) print one line to stderr and exit 1
+instead of a traceback.
 
 ---
 
