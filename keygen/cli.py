@@ -27,7 +27,13 @@ def _add_overrides(p: argparse.ArgumentParser) -> None:
             continue
         flag = "--" + f.name.replace("_", "-")
         default = f.default if f.default is not dataclasses.MISSING else None
-        if isinstance(default, bool):
+        if f.default_factory is not dataclasses.MISSING and f.default_factory is not None:
+            # A dict field (the icon slots). The default is a factory, so it has
+            # no scalar to infer a flag type from — take JSON and parse it, or
+            # `--icons '{"left":"heart"}'` would arrive as a plain string and
+            # every slot read would silently come back empty.
+            p.add_argument(flag, dest=f.name, type=_json_arg)
+        elif isinstance(default, bool):
             p.add_argument(flag, dest=f.name, action="store_true", default=None)
             p.add_argument("--no-" + f.name.replace("_", "-"), dest=f.name, action="store_false")
         elif isinstance(default, int) and not isinstance(default, bool):
@@ -36,6 +42,17 @@ def _add_overrides(p: argparse.ArgumentParser) -> None:
             p.add_argument(flag, dest=f.name, type=float)
         else:
             p.add_argument(flag, dest=f.name, type=str)
+
+
+def _json_arg(raw: str):
+    """Parse a CLI value that is a JSON object, with a readable failure."""
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"expected JSON, got {raw!r}: {exc.msg}") from exc
+    if not isinstance(value, dict):
+        raise argparse.ArgumentTypeError(f"expected a JSON object, got {type(value).__name__}")
+    return value
 
 
 def _cfg_from_args(args: argparse.Namespace) -> Config:

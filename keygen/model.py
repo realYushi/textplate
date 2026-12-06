@@ -59,7 +59,11 @@ class Config:
     max_width: float = 0.0  # 0 = unconstrained; >0 shrinks the design to fit
     scale: float = 1.0
 
-    # ---- icon slot ------------------------------------------------------
+    # ---- icon slots -----------------------------------------------------
+    # One glyph per side, each independently empty. `icons` is the real field;
+    # `icon`/`icon_side` remain because every saved config, every CLI flag and
+    # the GUI predate the four slots. `icon_slots()` below folds them in.
+    icons: dict[str, str] = field(default_factory=dict)
     icon: str = "none"
     icon_size: float = 16.0
     icon_color: str = "#FFFFFF"
@@ -106,6 +110,31 @@ class Config:
         data = asdict(self)
         data.update({k: v for k, v in kw.items() if k in data})
         return Config(**data)
+
+
+# Display order, and the only sides the model knows. One list so the picker, the
+# CLI and the geometry loop cannot disagree about what the sides are.
+ICON_SIDES = ("left", "right", "top", "bottom")
+
+
+def icon_slots(cfg: "Config") -> dict[str, str]:
+    """Read the four icon slots, falling back to the single-icon fields.
+
+    Always returns all four keys. A config written before the slots existed has
+    its one icon on one side and no `icons` map at all; honouring that on read
+    (rather than rewriting the config) keeps an old file byte-identical right up
+    until something actually edits it.
+    """
+    out = {}
+    for side in ICON_SIDES:
+        raw = str((cfg.icons or {}).get(side) or "").strip()
+        out[side] = "" if raw.lower() == "none" else raw
+    if not any(out.values()):
+        legacy = str(cfg.icon or "").strip()
+        side = {"inner-left": "left", "inner-right": "right"}.get(cfg.icon_side, cfg.icon_side)
+        if legacy and legacy.lower() != "none" and side in ICON_SIDES:
+            out[side] = legacy
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -216,31 +245,43 @@ def build(cfg: Config) -> Build:
         if fit < 1.0:
             warn.append(f"text scaled by {fit:.3f} to fit max_width={cfg.max_width:g} mm")
 
-    # ---- icon -----------------------------------------------------------
-    icon_geom = None
-    if cfg.icon and cfg.icon.strip().lower() not in ("", "none"):
+    # ---- icons ----------------------------------------------------------
+    # One shape per side, placed around the text. The four sides are independent
+    # answers rather than one answer in four positions, so an empty side means
+    # no icon there, and `iconPolys` is the union of whatever is present — the
+    # keyring ear and the plate outline both measure that union, which is what
+    # keeps a second icon from landing off the plate.
+    tminx, tminy, tmaxx, tmaxy = text_geom.bounds
+    tx_c, ty_c = (tminx + tmaxx) / 2, (tminy + tmaxy) / 2
+    icon_polys = []
+    for side, name in icon_slots(cfg).items():
+        if not name:
+            continue
         try:
-            icon_geom = icons.make(cfg.icon, cfg.icon_size * f)
+            glyph = icons.make(name, cfg.icon_size * f)
         except KeyError:
-            raise ValueError(
-                f"unknown icon {cfg.icon!r}; known: none, {', '.join(sorted(icons.ICONS))}"
+            # The web app prints any emoji; the CLI prints 15 procedural shapes.
+            # A config saved with an emoji icon therefore has to say so rather
+            # than crash or silently drop the icon and leave the caller
+            # wondering where it went.
+            warn.append(
+                f"icon {name!r} on the {side} is not a CLI icon shape — skipped "
+                f"(the web app prints any emoji; the CLI has: {', '.join(sorted(icons.ICONS))})"
             )
-        tminx, tminy, tmaxx, tmaxy = text_geom.bounds
-        iminx, iminy, imaxx, imaxy = icon_geom.bounds
+            continue
+        iminx, iminy, imaxx, imaxy = glyph.bounds
         iw, ih = imaxx - iminx, imaxy - iminy
-        tx_c, ty_c = (tminx + tmaxx) / 2, (tminy + tmaxy) / 2
         icx, icy = (iminx + imaxx) / 2, (iminy + imaxy) / 2
-        side = {"inner-left": "left", "inner-right": "right"}.get(cfg.icon_side, cfg.icon_side)
         if side == "left":
-            icon_geom = translate(icon_geom, tminx - cfg.icon_gap - iw - iminx, ty_c - icy)
+            glyph = translate(glyph, tminx - cfg.icon_gap - iw - iminx, ty_c - icy)
         elif side == "right":
-            icon_geom = translate(icon_geom, tmaxx + cfg.icon_gap - iminx, ty_c - icy)
+            glyph = translate(glyph, tmaxx + cfg.icon_gap - iminx, ty_c - icy)
         elif side == "top":
-            icon_geom = translate(icon_geom, tx_c - icx, tmaxy + cfg.icon_gap - iminy)
-        elif side == "bottom":
-            icon_geom = translate(icon_geom, tx_c - icx, tminy - cfg.icon_gap - ih - iminy)
+            glyph = translate(glyph, tx_c - icx, tmaxy + cfg.icon_gap - iminy)
         else:
-            raise ValueError("icon_side must be left|right|top|bottom")
+            glyph = translate(glyph, tx_c - icx, tminy - cfg.icon_gap - ih - iminy)
+        icon_polys.append(glyph)
+    icon_geom = clean(unary_union(icon_polys)) if icon_polys else None
 
     relief = unary_union([g for g in (text_geom, icon_geom) if g is not None])
 

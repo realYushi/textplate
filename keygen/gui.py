@@ -17,7 +17,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from . import icons
 from .geom import iter_polygons
-from .model import Config, build
+from .model import ICON_SIDES, Config, build, icon_slots
 from .pipeline import render
 from .text import list_fonts, resolve_font
 
@@ -136,17 +136,21 @@ class App(tk.Tk):
         self._check(f, r, "UPPERCASE", "uppercase")
         r += 1
 
-        ttk.Label(f, text="Icon").grid(row=r, column=0, sticky="w", padx=10, pady=(10, 0))
-        self.icon_box = ttk.Combobox(f, values=["none"] + sorted(icons.ICONS), state="readonly", width=18)
-        self.icon_box.grid(row=r, column=1, sticky="ew", padx=10, pady=(10, 0))
-        self.icon_box.bind("<<ComboboxSelected>>", self._schedule)
-        r += 1
-        ttk.Label(f, text="Icon side").grid(row=r, column=0, sticky="w", padx=10)
-        self.side_box = ttk.Combobox(
-            f, values=["left", "right", "top", "bottom"], state="readonly", width=18
-        )
-        self.side_box.grid(row=r, column=1, sticky="ew", padx=10)
-        self.side_box.bind("<<ComboboxSelected>>", self._schedule)
+        ttk.Label(f, text="Icons").grid(row=r, column=0, sticky="nw", padx=10, pady=(10, 0))
+        # One combobox per side, mirroring the web app. Four boxes rather than
+        # one shape plus a side picker, because the sides are four independent
+        # answers and "a heart left and a moon right" is the point.
+        self.icon_boxes = {}
+        slots = ttk.Frame(f)
+        slots.grid(row=r, column=1, sticky="ew", padx=10, pady=(10, 0))
+        slots.columnconfigure(1, weight=1)
+        values = ["none"] + sorted(icons.ICONS)
+        for i, side in enumerate(ICON_SIDES):
+            ttk.Label(slots, text=side, width=7).grid(row=i, column=0, sticky="w")
+            box = ttk.Combobox(slots, values=values, state="readonly", width=16)
+            box.grid(row=i, column=1, sticky="ew", pady=(0 if i == 0 else 2, 0))
+            box.bind("<<ComboboxSelected>>", self._schedule)
+            self.icon_boxes[side] = box
         r += 1
         self._scale_widget(f, r, "Icon size (mm)", "icon_size", 4, 40, 0.5)
         r += 1
@@ -274,8 +278,8 @@ class App(tk.Tk):
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", c.text)
         self.font_box.set(c.font)
-        self.icon_box.set(c.icon)
-        self.side_box.set(c.icon_side)
+        for side, box in self.icon_boxes.items():
+            box.set(icon_slots(c)[side] or "none")
         self.mode_box.set(c.mode)
         self.ring_style_box.set(c.ring_style)
         self.ring_side_box.set(c.ring_side)
@@ -301,8 +305,13 @@ class App(tk.Tk):
                 pass
         kw["text"] = self.txt.get("1.0", "end").rstrip("\n")
         kw["font"] = self.font_box.get()
-        kw["icon"] = self.icon_box.get()
-        kw["icon_side"] = self.side_box.get()
+        # Writing the map retires the single-icon fields: leaving `icon` set would
+        # let it reseed a side every time the config is read back.
+        kw["icons"] = {
+            side: ("" if box.get() in ("", "none") else box.get())
+            for side, box in self.icon_boxes.items()
+        }
+        kw["icon"] = "none"
         kw["mode"] = self.mode_box.get()
         kw["ring_style"] = self.ring_style_box.get()
         kw["ring_side"] = self.ring_side_box.get()

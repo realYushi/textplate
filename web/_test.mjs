@@ -92,6 +92,8 @@ const cases = {
   "uppercase": { uppercase: true, text: "Alexander", sizeLine1: 9 },
   "icon right": { icon: "crown", iconSide: "right", text: "MAX" },
   "icon bottom": { icon: "paw", iconSide: "bottom" },
+  "four icons": { icons: { left: "😀", right: "🐻", top: "🌙", bottom: "🎁" }, text: "ALL" },
+  "two icons": { icons: { left: "⭐", right: "", top: "", bottom: "🎂" } },
   "max width": { maxWidth: 40, text: "Bartholomew" },
   "max width+icon": { maxWidth: 42, text: "Bartholomew", icon: "star", iconSize: 12 },
   "no icon": { icon: "none" },
@@ -360,6 +362,74 @@ for (const [name, cfg] of Object.entries(cases)) {
     console.log(`FAIL  icon names       ${problems.slice(0, 6).join("; ")}` + (problems.length > 6 ? ` (+${problems.length - 6} more)` : ""));
   } else {
     console.log(`PASS  icon names       ${n} Python icon names resolve to printable glyphs`);
+  }
+}
+
+/* ---- four icon slots: independent sides, and the old config still loads -- */
+/**
+ * The icon used to be one glyph plus one side, and the two were separate
+ * fields. A config saved by that version has to keep working, and a config
+ * with four slots has to honour all four. Both are easy to break silently:
+ * a fallback that fires when it should not would overwrite a deliberately
+ * empty side, and a missing fallback would drop a saved icon on load.
+ */
+{
+  const problems = [];
+  const sides = ["left", "right", "top", "bottom"];
+  // 1. Legacy config: one icon, one side.
+  const legacy = core.iconSlots({ icon: "snowman", iconSide: "top" });
+  if (legacy.top !== "snowman") problems.push(`legacy icon did not reach its side (top=${JSON.stringify(legacy.top)})`);
+  // 1b. The old `inner-left` / `inner-right` spellings map onto left / right.
+  const inner = core.iconSlots({ icon: "star", iconSide: "inner-right" });
+  if (inner.right !== "star") problems.push(`inner-right did not map to right (got ${JSON.stringify(inner)})`);
+  // 2. New config wins over the legacy fields, including when it is empty.
+  const fresh = core.iconSlots({ icons: { left: "", right: "🌙" }, icon: "snowman", iconSide: "left" });
+  if (fresh.left) problems.push("legacy icon leaked into a side the slot map left empty");
+  if (fresh.right !== "🌙") problems.push(`slot map lost a side (right=${JSON.stringify(fresh.right)})`);
+  // 2b. The CLI writes `"icons": {}` next to a legacy `--icon`, so an empty map
+  //     must not be read as "already migrated" — that would strand the icon in
+  //     a field the picker no longer shows.
+  const cli = core.iconSlots({ icons: {}, icon: "star", iconSide: "bottom" });
+  if (cli.bottom !== "star") problems.push(`empty icons map hid the legacy icon (got ${JSON.stringify(cli)})`);
+  // 3. Every side present, always, whatever the input.
+  for (const bad of [{}, { icons: {} }, { icons: { top: "none" } }]) {
+    const s = core.iconSlots(bad);
+    const missing = sides.filter((k) => !(k in s));
+    if (missing.length) problems.push(`missing sides ${missing.join(",")} for ${JSON.stringify(bad)}`);
+    if (s.top === "none") problems.push("\"none\" was not folded to an empty side");
+  }
+  // 4. Four different shapes all reach the plate. Each one has to add material
+  //    to a different edge, so the four single-icon models are all distinct
+  //    from each other and from the bare one: a placement bug that put every
+  //    icon on the same side would pass a "did it build" check.
+  const bare = core.buildModel({ text: "ALL", icons: core.cleanIcons({}) }, font, { emojiFont });
+  const solo = {};
+  for (const side of sides) {
+    const glyph = { left: "😀", right: "🐻", top: "🌙", bottom: "🎁" }[side];
+    const m = core.buildModel({ text: "ALL", icons: core.cleanIcons({ [side]: glyph }) }, font, { emojiFont });
+    solo[side] = [m.info.plateW, m.info.plateH];
+    if (m.info.plateW <= bare.info.plateW + 0.5 && m.info.plateH <= bare.info.plateH + 0.5) {
+      problems.push(`${side} icon did not make the plate bigger (${m.info.plateW}x${m.info.plateH} vs ${bare.info.plateW}x${bare.info.plateH})`);
+    }
+  }
+  const keys = Object.keys(solo).map((k) => solo[k].join("x"));
+  if (new Set(keys).size !== 4) problems.push(`four sides produced ${new Set(keys).size} distinct plate sizes: ${keys.join(" ")}`);
+  // 5. Two icons at two corners cost more plate than either one alone.
+  const pair = core.buildModel({ text: "ALL", icons: core.cleanIcons({ left: "😀", bottom: "🎁" }) }, font, { emojiFont });
+  if (pair.info.plateW <= solo.left[0] + 0.5 && pair.info.plateH <= solo.bottom[1] + 0.5) {
+    problems.push("two icons did not grow the plate past either one alone");
+  }
+  // 6. A word in a slot warns about the letters it would print.
+  const wordy = core.buildModel({ text: "ALL", icons: core.cleanIcons({ right: "narwhal" }) }, font, { emojiFont });
+  if (!wordy.warnings.some((w) => /not a known icon/.test(w))) problems.push("a word in a slot did not warn");
+  // 7. hasIcons follows the slots, not the legacy field.
+  if (core.hasIcons({ icons: { left: "" } })) problems.push("hasIcons true for all-empty slots");
+  if (!core.hasIcons({ icons: { bottom: "🎂" } })) problems.push("hasIcons false with one slot filled");
+  if (problems.length) {
+    failures++;
+    console.log(`FAIL  icon slots        ${problems.slice(0, 5).join("; ")}` + (problems.length > 5 ? ` (+${problems.length - 5} more)` : ""));
+  } else {
+    console.log(`PASS  icon slots        four independent sides, legacy config still loads, words still warn`);
   }
 }
 

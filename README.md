@@ -68,8 +68,9 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | `--align` | `center` | `left` / `center` / `right` |
 | `--uppercase` | off | force uppercase |
 | `--max-width` | `0` | shrink the design to fit this width (off) |
-| `--icon` | `none` | see `keygen icons`; these names also load in the web app |
-| `--icon-side` | `left` | `left` / `right` / `top` / `bottom` |
+| `--icons` | `{}` | JSON map of side to icon, e.g. `'{"left":"heart","top":"moon"}'` — four slots, one per side |
+| `--icon` | `none` | see `keygen icons`; these names also load in the web app. Legacy single slot: folded onto `--icon-side` when `--icons` is empty |
+| `--icon-side` | `left` | `left` / `right` / `top` / `bottom` — which slot `--icon` fills |
 | `--icon-size` | `16` | icon size in mm |
 | `--ring` / `--no-ring` | on | keyring tab |
 | `--ring-style` | `tab` | `tab` / `slot` / `hole` |

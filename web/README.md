@@ -35,7 +35,7 @@ keychain, and it is one scroll instead of three tabs.
 
 **Advanced** (the switch in the header) adds the controls that have a good
 default — per-line size, line gap, tracking, curve, align,
-uppercase, icon size and side, margin, plate and relief height, inlay, max
+uppercase, icon size, margin, plate and relief height, inlay, max
 width, and the magnet pockets. It splits the panel back into the Text / Style /
 Ring tabs.
 
@@ -46,9 +46,17 @@ Advanced. The choice is remembered between visits.
 ## Emoji and icons
 
 Emoji go straight into the text box — from the system picker (Ctrl+Cmd+Space on
-macOS, Win+. on Windows) or by pasting. The **Icon** field takes one emoji the
-same way, and offers a 40-tile palette under it for the ones worth reaching
-without leaving the app.
+macOS, Win+. on Windows) or by pasting. The four **icon slots** take one emoji
+each, and a 40-tile palette under them fills whichever slot is aimed at.
+
+The slots are four independent answers, not one answer in four positions: a
+side can be empty, or hold its own shape, so a heart on the left and a moon
+above is one keychain. Click a slot to aim the grid at it (arrow keys move
+between slots), click a tile to put that shape there, click the same tile again
+or the slot's `×` to empty it. All four slots share one size, gap and colour —
+they are placement, and per-slot sizes would be four numbers nobody tunes
+together. A tile with a small dot in its corner is a shape in use on a side you
+are not currently aiming at.
 
 The palette is 40 baked outlines in 5 themed rows (faces, symbols, animals,
 things, nature), not a grid of emoji characters. That distinction is the whole
@@ -57,11 +65,13 @@ a shape the keychain does not make. The platform colour-emoji font paints `🌈`
 in colour while the bundled Noto Emoji draws a line-art arc — a character tile
 would have shown a rainbow and printed an outline. Baking also means the grid
 paints instantly, before the 0.9 MB emoji face is inflated, and clicking a
-selected tile clears it, so the field and the grid stay one value.
+selected tile clears the slot it is filling.
 
-The grid is one tab stop, not forty: arrows move between tiles, Home/End jump to
-the ends of a row, and tabbing back in lands on the tile you last chose. A tile
-lights up for the glyph the field *draws*, so `☀` and `☀️` (the same outline, one
+The four slots get one tab stop between them, aimed at the slot you last used,
+and the grid is one tab stop, not forty: arrows move between tiles, Home/End jump
+to the ends of a row, and tabbing back in lands on the tile you last chose. Left
+and right arrows move between slots. A tile lights up for the glyph a slot
+*draws*, so `☀` and `☀️` (the same outline, one
 variation selector apart) both light the sun tile.
 
 Every tile clears the app's own 0.45 mm thin-feature probe at the default 11 mm
@@ -69,7 +79,7 @@ icon; `_presets.mjs` measures each one and refuses to write a grid containing a
 tile that would warn the moment you clicked it. (That is why the star is `🌟`
 and not `⭐`: the five-point star is 0.44 mm at 11 mm and warns.) Anything not
 in the grid is still one paste away, and [emojipedia.org](https://emojipedia.org)
-is linked under the field for browsing.
+is linked under the grid for browsing.
 
 The bundled font resolves all 3781 fully-qualified sequences, so anything you
 can copy is something the model can print; a 40-tile grid is a shortcut, not a
@@ -145,7 +155,8 @@ slightly higher ambient so the underside of the plate does not go flat.
   Loading your own file is gone: it needed a second font path, a drag target
   and a "did it work?" label, and the bundled set covers the styles people were
   dropping in.
-- **Icons** — one text field, placed left / right / above / below the text.
+- **Icons** — four slots, one per side (left / right / above / below the text),
+  each holding its own emoji or nothing at all.
   The icon *shapes* are emoji, not procedural artwork (see below).
 - **Colours are four filaments** — red `#D6202A`, white `#FFFFFF`, blue
   `#1B4EA0`, black `#1A1A1A`, picked from a swatch row for the plate, the text
@@ -216,7 +227,7 @@ slightly higher ambient so the underside of the plate does not go flat.
   - *Engraved* — text cut into the plate; optional flush inlay in a second colour.
   - *No plate* — just the text outline as a solid.
 - **Icons are emoji** — a 40-tile palette of bold presets, or type *any* emoji
-  into the box above it. There is no separate icon artwork to maintain: the
+  into the box in Advanced. There is no separate icon artwork to maintain: the
   tiles are baked from the same placed outline the model extrudes (and `_test.mjs`
   asserts the two still overlap, so a font change cannot silently stale them),
   and anything in the font is usable as an icon.

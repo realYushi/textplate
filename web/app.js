@@ -15,6 +15,7 @@
 import {
   DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, iconIsWord, hasEmoji,
+  iconSlots, cleanIcons, hasIcons, ICON_SIDES,
   PLACEHOLDER_TEXT, autoFit,
 } from "./core.js";
 import { ICON_GROUPS } from "./icons.js";
@@ -137,6 +138,43 @@ function restoreCfg(base) {
   if (!Object.prototype.hasOwnProperty.call(fontFiles, out.font) || out.font === EMOJI_FONT) {
     out.font = base.font;
   }
+  return migrateCfg(saved, out);
+}
+
+/**
+ * Bring an older saved config forward.
+ *
+ * Two shapes exist in the wild. A config written before the four slots has one
+ * `icon` and one `iconSide`; a config written after has an `icons` map and no
+ * meaning for the old fields. The merge above cannot tell them apart, because
+ * `icons` is always present after merging in the defaults — including when the
+ * save had no icons key at all. So the check is on the SAVED object: no `icons`
+ * key means the save is from the old version, and its single icon has to move
+ * to its side rather than being overridden by the default heart.
+ *
+ * The old fields are then cleared. Leaving them set would let the migration
+ * re-run and, worse, a later save would carry a stale `icon` that the picker
+ * does not show.
+ */
+function migrateCfg(saved, out) {
+  // An empty map counts as no map: the CLI writes `"icons": {}` alongside a
+  // legacy `--icon`, and treating the empty object as "already migrated" would
+  // leave that save's icon stranded in a field the picker no longer reads.
+  const slots = saved && saved.icons && typeof saved.icons === "object" ? cleanIcons(saved.icons) : null;
+  if (slots && ICON_SIDES.some((s) => slots[s])) {
+    out.icons = slots;
+    return out;
+  }
+  const legacy = typeof saved.icon === "string" ? saved.icon.trim() : "";
+  const want = typeof saved.iconSide === "string" ? saved.iconSide.trim() : "";
+  // `inner-left` / `inner-right` are the names the Python CLI still accepts for
+  // left / right, and they appear in old saved configs. `core.iconSlots()` maps
+  // them too, but this writes the map, so it needs the resolved side.
+  const side = ICON_SIDES.includes(want) ? want
+    : ({ "inner-left": "left", "inner-right": "right" }[want] || "left");
+  out.icons = cleanIcons(legacy && legacy !== "none" ? { [side]: legacy } : {});
+  out.icon = "none";
+  out.iconSide = "left";
   return out;
 }
 
@@ -597,7 +635,7 @@ function buildIconPicker() {
         // not require moving the pointer to the small × on the other side.
         // Compare the resolved glyph, for the same reason syncIconPick does:
         // the default config stores the alias "heart", not the ♥ the tile holds.
-        const on = !!cfg.icon && cfg.icon !== "none" && sameGlyph(iconText(cfg.icon), item.icon);
+        const on = !!slotOf(iconAim) && sameGlyph(iconText(slotOf(iconAim)), item.icon);
         setIconText(on ? "" : item.icon);
       };
       row.append(b);
@@ -663,6 +701,117 @@ const sameGlyph = (a, b) =>
   a.replace(/[\uFE0E\uFE0F]/g, "") === b.replace(/[\uFE0E\uFE0F]/g, "");
 
 /**
+ * Which side the grid is currently writing to.
+ *
+ * The grid is one set of 40 tiles with four possible destinations, so the
+ * destination has to live somewhere. Module-level rather than in `cfg` because
+ * it is not part of the design — two configs with the same icons are the same
+ * keychain whichever side the picker happened to be aimed at.
+ */
+let iconAim = "left";
+
+/** The glyph on one side, or "" where the side is empty. */
+const slotOf = (side) => iconSlots(cfg)[side] || "";
+
+/** Write one side and rebuild. */
+function setSlot(side, value) {
+  cfg.icons = cleanIcons({ ...iconSlots(cfg), [side]: value });
+  // The legacy single-icon fields would otherwise keep re-seeding this side on
+  // every read, so editing any slot retires them for good.
+  cfg.icon = "none";
+  syncIconPick();
+  scheduleBuild(false, 0);
+}
+
+/** Draw one side's slot box: glyph or placeholder, name, and the clear button. */
+function syncIconSlots() {
+  const wrap = $("iconslots");
+  if (!wrap) return;
+  const slots = iconSlots(cfg);
+  // Rebuilding the boxes throws away the node the keyboard was on, so a
+  // keyboard user aiming a side would lose their place on every arrow press.
+  // Note which box had focus and put it back on the matching one afterwards.
+  const hadFocus = wrap.contains(document.activeElement)
+    ? document.activeElement.closest(".iconslot")?.dataset.side
+    : null;
+  wrap.innerHTML = "";
+  for (const side of ICON_SIDES) {
+    const glyph = iconText(slots[side]);
+    const box = document.createElement("div");
+    box.className = "iconslot";
+    box.dataset.side = side;
+    // One tab stop for the row, same roving pattern as the tile grid: the
+    // aimed box is where Tab lands and where it lands again on the way back.
+    // Four always-tabbable boxes cost four presses to cross on the way to the
+    // build buttons, which is how the 40 tiles were a problem before.
+    box.tabIndex = side === iconAim ? 0 : -1;
+    box.setAttribute("role", "button");
+    box.setAttribute("aria-label", `${side} icon${glyph ? `: ${glyph}` : " (empty)"}`);
+    box.classList.toggle("on", !!glyph);
+    box.classList.toggle("aim", side === iconAim);
+    box.setAttribute("aria-pressed", side === iconAim ? "true" : "false");
+    // The tile art for this side, when the picker knows it. A pasted emoji has
+    // no baked path, so it is drawn as the character — which is honest about
+    // what it is, and the emoji is what the model shapes either way.
+    const svg = iconPath(slots[side]);
+    const g = document.createElement("div");
+    g.className = "glyph";
+    if (svg) g.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${svg}"/></svg>`;
+    else g.textContent = glyph || "+";
+    const nm = document.createElement("div");
+    nm.className = "name";
+    nm.textContent = side;
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "x";
+    x.textContent = "×";
+    x.title = `Remove the ${side} icon`;
+    x.hidden = !glyph;
+    x.tabIndex = -1;
+    x.onclick = (e) => { e.stopPropagation(); setSlot(side, ""); };
+    box.append(g, nm, x);
+    const aim = () => { iconAim = side; syncIconSlots(); syncIconPick(); };
+    box.onclick = aim;
+    // A mouse click must not leave focus on the box it just aimed away from,
+    // or the next Tab starts from the old side. Click already focuses in most
+    // browsers; this makes that true everywhere.
+    box.onmousedown = () => { box.focus(); };
+    box.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aim(); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const step = e.key === "ArrowRight" ? 1 : -1;
+        const from = ICON_SIDES.indexOf(iconAim);
+        iconAim = ICON_SIDES[(from + step + ICON_SIDES.length) % ICON_SIDES.length];
+        syncIconSlots();
+        syncIconPick();
+        wrap.querySelector(`[data-side="${iconAim}"]`)?.focus();
+      }
+    };
+    wrap.append(box);
+  }
+  if (hadFocus) wrap.querySelector(`.iconslot[data-side="${hadFocus}"]`)?.focus();
+}
+
+/**
+ * The baked path for a glyph, when there is one.
+ *
+ * The picker's tiles are the authoritative artwork, so the slot boxes reuse them
+ * rather than drawing the emoji in the platform font: two shapes for one icon
+ * is how a picker starts lying about what will print.
+ */
+function iconPath(icon) {
+  const glyph = iconText(icon);
+  if (!glyph) return "";
+  for (const group of ICON_GROUPS) {
+    for (const item of group.items) {
+      if (sameGlyph(item.icon, glyph)) return item.d;
+    }
+  }
+  return "";
+}
+
+/**
  * Set the icon from an emoji (a tile, a paste, or the system picker) and keep
  * the field, the clear button and the pressed tile in step with it.
  *
@@ -673,47 +822,58 @@ function setIconText(emoji) {
   const field = $("icontext");
   const v = (emoji || "").trim();
   if (field) field.value = v;
-  setIcon(v);                 // setIcon repaints the grid and the clear button
+  setSlot(iconAim, v);      // writes the aimed side and repaints every surface
 }
 
-/** Paint which tile is current, and name it in the field's label. */
+/** Paint which tile is current, which are used elsewhere, and name the aim. */
 function syncIconPick() {
   const wrap = $("iconpick");
-  const glyph = cfg.icon && cfg.icon !== "none" ? iconText(cfg.icon) : "";
+  const slots = iconSlots(cfg);
+  const aimed = iconText(slots[iconAim]);
   if (wrap) {
     let label = "";
     for (const b of wrap.querySelectorAll("button[data-icon]")) {
       // Compare the RESOLVED glyph, not the stored value: a default or a saved
       // config can name a legacy alias ("heart"), and matching the raw string
       // left the field showing ♥ with no tile painted.
-      const on = sameGlyph(b.dataset.icon, glyph);
+      const on = !!aimed && sameGlyph(b.dataset.icon, aimed);
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
+      // Used on a side that is not the aim. Four slots can hold four shapes, so
+      // "the shape in use" has to be shown separately from "the shape here".
+      const elsewhere = ICON_SIDES.some((s) => s !== iconAim && sameGlyph(b.dataset.icon, iconText(slots[s])));
+      b.classList.toggle("used", elsewhere && !on);
       if (on) { label = b.title; setPickerStop(b); }
     }
     // The name is what makes the grid usable at a glance: the printed shape is
     // a ~3 mm mark on a keychain, and "is that a fox or a cat?" is answered by
     // the word, not by squinting at the outline.
     const name = $("iconname");
-    if (name) name.textContent = label || (glyph ? glyph : "none");
+    if (name) name.textContent = label || (aimed ? aimed : `— ${iconAim} empty`);
   }
-  const clear = $("iconclear");
-  if (clear) clear.hidden = !glyph;
+  // The custom-emoji field follows the aim, so pasting replaces what is on the
+  // side being aimed at rather than a hidden "current" icon. The label names
+  // that side, because a field with no visible destination is a field nobody
+  // trusts to put the emoji where they meant.
+  const field = $("icontext");
+  if (field && document.activeElement !== field) field.value = slots[iconAim] ? iconText(slots[iconAim]) : "";
+  const label = $("icontextlabel");
+  if (label) {
+    const side = iconAim.charAt(0).toUpperCase() + iconAim.slice(1);
+    label.textContent = `Custom emoji (${side})`;
+  }
+  syncIconSlots();
 }
 
-/**
- * Set the icon from a pasted emoji.
+/** Set the icon from a pasted emoji.
  *
  * Any emoji the bundled font resolves is accepted — the grid is a shortcut, not
- * a whitelist. The field is deliberately not normalised: an unsupported
+ * a whitelist. The value is deliberately not normalised: an unsupported
  * sequence builds nothing and the model says so, which is more honest than
  * silently dropping part of what was typed.
  */
 function setIcon(v) {
-  cfg.icon = (v || "").trim() || "none";
-  syncIconDependent();
-  syncIconPick();
-  scheduleBuild(false, 0);
+  setSlot(iconAim, (v || "").trim());
 }
 
 /* -------------------------------------------------------------- size bar */
@@ -764,11 +924,6 @@ function setTarget(axis, mm) {
 }
 
 /* ----------------------------------------------------------- view helpers */
-
-function syncIconDependent() {
-  const has = cfg.icon && cfg.icon !== "none";
-  $("iconopts").classList.toggle("off", !has);
-}
 
 /**
  * The legend is generated from the parts that actually exist, so it never
@@ -1073,34 +1228,26 @@ const initUI = () => {
   bindSeg("align", "align");
   bindCheck("uppercase", "uppercase");
 
-  // The icon is a text field plus a preset grid. Typing or pasting an emoji sets
-  // it; a tile sets the same value; the clear button appears only when there is
-  // something to clear.
+  // The tiles, the four slots and the Advanced emoji field are three views of
+  // one thing: `cfg.icons`. A tile sets the aimed side, a slot's × clears one
+  // side, and the field writes whichever side is aimed at.
   const iconText_ = $("icontext");
+  // Start aimed at the first side that holds something, so the grid opens on
+  // the shape the keychain actually prints. A legacy save with its icon on top
+  // would otherwise open aimed at an empty left side, with no tile lit.
+  iconAim = ICON_SIDES.find((s) => iconSlots(cfg)[s]) || "left";
   buildIconPicker();
   if (iconText_) {
-    // Show the RESOLVED glyph: an older saved config or the default carries the
-    // preset name ("heart"), and showing that word in an emoji field would look
-    // like the field was broken rather than showing the ♥ it actually draws.
-    iconText_.value = cfg.icon && cfg.icon !== "none" ? iconText(cfg.icon) : "";
+    // The field edits whichever side is aimed at, so it is repainted by
+    // syncIconPick rather than seeded once here.
     iconText_.addEventListener("input", () => {
       setIcon(iconText_.value);
     });
     // `change` is what runs the full build with the thin-stroke probes.
     iconText_.addEventListener("change", () => { interacting = false; scheduleBuild(false, 0); });
   }
-  // The × and the tiles both route through setIconText so the field, the tiles
-  // and the model cannot end up disagreeing about what the icon is.
-  if ($("iconclear")) {
-    $("iconclear").onclick = () => {
-      setIconText("");
-      if (iconText_) iconText_.focus();
-    };
-  }
   syncIconPick();
   bindRange("iconSize", "iconSize", (v) => v.toFixed(1) + " mm");
-  bindSelect("iconSide", "iconSide");
-  syncIconDependent();
 
   bindSeg("mode", "mode");
   bindRange("outline", "outline", (v) => v.toFixed(1) + " mm");
@@ -1232,7 +1379,7 @@ async function doBuild() {
   // A change of TEXT or FONT changes the silhouette, and a pinned scale would
   // then crop the new text or leave it tiny in the middle. Only resizing keeps
   // the pin (dragging a grip re-pins it anyway).
-  const shapeKey = JSON.stringify([cfg.text, cfg.font, cfg.icon, cfg.mode,
+  const shapeKey = JSON.stringify([cfg.text, cfg.font, iconSlots(cfg), cfg.mode,
     cfg.ring, cfg.ringStyle, cfg.ringSide, cfg.magnet]);
   if (!interacting && shapeKey !== lastShapeKey) {
     lastShapeKey = shapeKey;
@@ -1244,7 +1391,7 @@ async function doBuild() {
     // Lazily pull in the emoji face the first time the text needs it, so the
     // ~0.9 MB inflate + parse does not tax a plain-lettering session.
     // The icon is an emoji now, so the emoji font is needed for it as well.
-    if (!emojiFont && (hasEmoji(cfg.text) || !!iconText(cfg.icon))) {
+    if (!emojiFont && (hasEmoji(cfg.text) || hasIcons(cfg))) {
       emojiFont = await loadFont(EMOJI_FONT);
       ICONS._font = emojiFont;
     }

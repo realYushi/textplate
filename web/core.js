@@ -773,6 +773,102 @@ export function iconIsWord(icon) {
   return /[A-Za-z]/.test(t) && !hasEmoji(t);
 }
 
+/**
+ * Shape and place one icon on each occupied side.
+ *
+ * Returns `{left, right, top, bottom}` of polygon sets (or null where the side
+ * is empty). Shared by the build and by the max-width estimate so the reserved
+ * band and the geometry that actually gets drawn are the same numbers: they
+ * used to be computed separately, and the estimate was 1 mm short.
+ *
+ * `textPolys` is already scaled by `f`, and the icon is sized with the same
+ * factor, so the two stay in proportion as the type shrinks to fit.
+ */
+function placeIcons(c, textPolys, f, emojiFont) {
+  const slots = iconSlots(c);
+  const out = { left: null, right: null, top: null, bottom: null };
+  const t = bounds(textPolys);
+  const tx = (t.x0 + t.x1) / 2, ty = (t.y0 + t.y1) / 2;
+  for (const side of ICON_SIDES) {
+    const glyph = iconText(slots[side]);
+    if (!glyph) continue;
+    const polys = makeIcon(glyph, c.iconSize * f, emojiFont);
+    const i = bounds(polys);
+    const ix = (i.x0 + i.x1) / 2, iy = (i.y0 + i.y1) / 2;
+    if (side === "left") out[side] = translate(polys, t.x0 - c.iconGap - i.w - i.x0, ty - iy);
+    else if (side === "right") out[side] = translate(polys, t.x1 + c.iconGap - i.x0, ty - iy);
+    else if (side === "top") out[side] = translate(polys, tx - ix, t.y1 + c.iconGap - i.y0);
+    else out[side] = translate(polys, tx - ix, t.y0 - c.iconGap - i.h - i.y0);
+  }
+  return out;
+}
+
+/** Union a list of polygon sets (skipping empties). */
+function unionPolys(list) {
+  const live = (list || []).filter((p) => p && p.length);
+  if (!live.length) return null;
+  if (live.length === 1) return live[0];
+  let acc = live[0];
+  for (let i = 1; i < live.length; i++) acc = boolOp(acc, live[i], "union");
+  return acc.length ? acc : null;
+}
+
+/** The four sides an icon can sit on, in the order the UI shows them. */
+export const ICON_SIDES = ["left", "right", "top", "bottom"];
+
+/** Side names an older config can carry, mapped onto the four above. */
+const LEGACY_SIDES = { "inner-left": "left", "inner-right": "right" };
+
+/**
+ * Read the icon slots from a config, wherever they happen to live.
+ *
+ * Returns a fresh object keyed by side, always with all four keys, values
+ * trimmed and "none" folded to "". Two reasons it is a function and not a
+ * field read: every caller wants all four sides present, and a config that has
+ * not been migrated yet still has its icon in the legacy `icon` field.
+ */
+export function iconSlots(c) {
+  const slots = {};
+  for (const side of ICON_SIDES) {
+    const raw = (c && c.icons && c.icons[side]) || "";
+    const v = String(raw).trim();
+    slots[side] = v === "none" ? "" : v;
+  }
+  // Un-migrated config: one icon, one side. Honoured on read rather than
+  // rewritten, so a config that is never saved stays exactly as it was.
+  if (!ICON_SIDES.some((s) => slots[s]) && c && c.icon) {
+    const v = String(c.icon).trim();
+    // `inner-left` / `inner-right` are the old spellings the Python CLI still
+    // accepts for left / right, and they appear in exported configs.
+    const want = String(c.iconSide || "").trim();
+    const side = ICON_SIDES.includes(want) ? want : LEGACY_SIDES[want];
+    if (v && v !== "none" && side) slots[side] = v;
+  }
+  return slots;
+}
+
+/** True when at least one side holds something the font can draw. */
+export function hasIcons(c) {
+  const slots = iconSlots(c);
+  return ICON_SIDES.some((s) => !!iconText(slots[s]));
+}
+
+/**
+ * Normalise an icon map: valid sides only, trimmed, "none" folded to "".
+ *
+ * The model takes whatever it is given, so this is where a hand-written config
+ * or a stale saved map gets its edges filed off.
+ */
+export function cleanIcons(icons) {
+  const out = {};
+  for (const side of ICON_SIDES) {
+    const raw = (icons && icons[side]) || "";
+    const v = String(raw).trim();
+    out[side] = v === "none" ? "" : v;
+  }
+  return out;
+}
+
 /* ---------------------------------------------------------------- 4. build */
 
 /** Shown in the preview (never exported) while the text field is empty. */
@@ -833,10 +929,21 @@ export const DEFAULTS = {
   targetAxis: "w",
   targetH: 0,
   targetZ: 0,
-  icon: "heart",
+  // One glyph per side, each independently empty. The four sides used to be
+  // four POSITIONS for a single glyph, which meant "a cat on the left and a
+  // moon above" was not expressible. Now a side holds whatever is in it, and an
+  // empty string means no icon there. `ICON_SIDES` is the display order, so the
+  // picker, the model and the fit calculation iterate one list instead of each
+  // having its own idea of what the sides are.
+  icons: { left: "heart", right: "", top: "", bottom: "" },
+  // Legacy single-icon fields. Kept so a config written before the four slots
+  // existed still loads: the app's `migrateCfg()` moves `icon` onto `iconSide`
+  // once, and `iconSlots()` honours it on read for a config nobody has opened.
+  // Nothing writes them any more.
+  icon: "none",
+  iconSide: "left",
   iconSize: 11,
   iconColor: "#FFFFFF",
-  iconSide: "left",
   iconGap: 1.2,
   iconHeight: 0,
   ring: true,
@@ -909,11 +1016,16 @@ function buildOnce(cfg, font, opts = {}) {
   if (objK !== 1) c = scaleCfgLengths(c, objK);
   const text = (c.text ?? "").replace(/\s+$/, "");
   if (!text.trim()) throw new Error("text is empty");
-  // A word in the icon field is not an icon: it would be shaped as its own
+  // A word in an icon slot is not an icon: it would be shaped as its own
   // letters and printed beside the name. Warn rather than refuse, because the
   // field legitimately takes any text and a user may be mid-edit.
-  if (!fast && iconIsWord(c.icon)) {
-    warn.push(`icon ${JSON.stringify(c.icon)} is not a known icon or emoji — the letters will be printed`);
+  if (!fast) {
+    for (const side of ICON_SIDES) {
+      const v = iconSlots(c)[side];
+      if (iconIsWord(v)) {
+        warn.push(`icon ${JSON.stringify(v)} on the ${side} is not a known icon or emoji — the letters will be printed`);
+      }
+    }
   }
 
   const sizes = c.sizeAuto ? [c.sizeLine1] : [c.sizeLine1, c.sizeLine2];
@@ -967,12 +1079,16 @@ function buildOnce(cfg, font, opts = {}) {
     // A max width has to be an upper bound, so leave the margin in.
     reserve += 2 * (c.ringHole / 2 + c.ringWall);
   }
-  // The icon is part of the footprint when it sits beside the text, and it
+  // 0. The icon is part of the footprint when it sits beside the text, and it
   // scales with the same factor, so it belongs in the fit equation — leaving it
-  // out let a max_width=60 design come out 61 mm wide.
+  // out let a max_width=60 design come out 61 mm wide. Each occupied side adds
+  // its own band, because two side icons are two bands. Top and bottom deepen
+  // the plate, which this width equation does not care about.
   let iconBand = 0;
-  if (iconText(c.icon) && (c.iconSide === "left" || c.iconSide === "right")) {
-    iconBand = c.iconSize + c.iconGap;
+  for (const side of ICON_SIDES) {
+    const v = iconSlots(c)[side];
+    if (!iconText(v)) continue;
+    if (side === "left" || side === "right") iconBand += c.iconSize + c.iconGap;
   }
   let fit = 1;
   if (c.maxWidth > 0) {
@@ -988,19 +1104,11 @@ function buildOnce(cfg, font, opts = {}) {
   const f = fit * (c.scaleMode === "object" ? 1 : c.scale) * fitBias;
   if (Math.abs(f - 1) > 1e-9) textPolys = scalePolys(textPolys, f);
 
-  // ---- icon
-  let iconPolys = null;
-  if (iconText(c.icon)) {
-    iconPolys = makeIcon(iconText(c.icon), c.iconSize * f, opts.emojiFont || null);
-    const t = bounds(textPolys), i = bounds(iconPolys);
-    const tx = (t.x0 + t.x1) / 2, ty = (t.y0 + t.y1) / 2;
-    const ix = (i.x0 + i.x1) / 2, iy = (i.y0 + i.y1) / 2;
-    if (c.iconSide === "left") iconPolys = translate(iconPolys, t.x0 - c.iconGap - i.w - i.x0, ty - iy);
-    else if (c.iconSide === "right") iconPolys = translate(iconPolys, t.x1 + c.iconGap - i.x0, ty - iy);
-    else if (c.iconSide === "top") iconPolys = translate(iconPolys, tx - ix, t.y1 + c.iconGap - i.y0);
-    else if (c.iconSide === "bottom") iconPolys = translate(iconPolys, tx - ix, t.y0 - c.iconGap - i.h - i.y0);
-    else throw new Error(`bad iconSide ${c.iconSide}`);
-  }
+  // ---- icons
+  // Every occupied side is shaped and placed by the same routine the fit
+  // estimate above uses, so the reserve and the geometry cannot disagree.
+  const iconMap = placeIcons(c, textPolys, f, opts.emojiFont || null);
+  const iconPolys = unionPolys(Object.values(iconMap).filter(Boolean));
 
   let relief = iconPolys ? boolOp(textPolys, iconPolys, "union") : textPolys;
 
