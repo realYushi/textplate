@@ -499,22 +499,32 @@ for (const [name, cfg] of Object.entries(cases)) {
 
 /* ---- 3MF packaging: colours must reach the slicer palette ---------------- */
 {
-  const model = core.buildModel({}, font, { emojiFont });
+  const model = core.buildModel({ mode: "engraved", baseColor: "#1A1A1A", iconColor: "#D6202A" }, font, { emojiFont });
   const parts = model.parts.map((p) => ({ name: p.name, color: p.color, mesh: core.extrudePart(p) }));
   const zip = globalThis.fflate.unzipSync(new Uint8Array(core.to3MF(parts, "t")));
   const dec = new TextDecoder();
+  const main = dec.decode(zip["3D/3dmodel.model"]);
   const settings = JSON.parse(dec.decode(zip["Metadata/project_settings.config"]));
   const ms = dec.decode(zip["Metadata/model_settings.config"]);
   const extruders = [...ms.matchAll(/<metadata key="extruder" value="(\d+)"\/>/g)].map((m) => +m[1]);
   const palette = settings.filament_colour;
   const problems = [];
-  if (!palette) problems.push("no filament_colour in project_settings.config");
-  if (palette && palette.length !== new Set(parts.map((p) => p.color.toLowerCase())).size) {
-    problems.push(`palette has ${palette.length} entries for ${new Set(parts.map((p) => p.color)).size} distinct colours`);
+  if (!/<metadata name="Application">BambuStudio-[\d.]+<\/metadata>/.test(main)) {
+    problems.push("missing Bambu Studio project marker");
   }
-  if (!extruders.length) problems.push("no extruder assignment in model_settings.config");
-  if (extruders.some((e) => e < 1 || e > (palette ? palette.length : 0))) {
-    problems.push(`extruder out of palette range: ${extruders}`);
+  if (palette?.join(" ") !== "#1A1A1A #FFFFFF #D6202A") {
+    problems.push(`unexpected palette: ${palette}`);
+  }
+  // The wrapper and both base parts use slot 1. Text and icon use slots 2 and 3.
+  if (extruders.join(" ") !== "1 1 1 2 3") {
+    problems.push(`unexpected extruder assignments: ${extruders}`);
+  }
+  const transform = main.match(/<item [^>]*transform="([^"]+)"/)?.[1].split(" ").map(Number);
+  const vertices = parts.flatMap((p) => p.mesh.verts);
+  for (const axis of [0, 1]) {
+    const coords = vertices.map((v) => v[axis] + (transform?.[9 + axis] ?? NaN));
+    const center = (Math.min(...coords) + Math.max(...coords)) / 2;
+    if (!(Math.abs(center - 90) < 0.001)) problems.push(`model is off center on axis ${axis}: ${center}`);
   }
   if (problems.length) {
     failures++;
