@@ -11,8 +11,7 @@ result.json
 
 .DS_Store
 
-# `cf deploy` scratch output (the deploy itself needs no committed state)
-.cloudflare/
-
-# only needed to run `cf deploy`; the app itself has no runtime dependencies
+# No `npm install` in this repo: the app vendors its libraries and the build is
+# a plain `node web/build.mjs`. `node_modules/` is only here for a throwaway
+# local tool.
 node_modules/

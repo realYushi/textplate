@@ -301,27 +301,45 @@ says so in the status line.
 
 ## Hosting
 
-Two hosts are already set up and both serve the same bytes:
+Two hosts are set up and both serve the same bytes:
 
 | | URL | how |
 | --- | --- | --- |
-| GitHub Pages (preferred) | **https://realyushi.github.io/textplate/** | `.github/workflows/pages.yml`, automatic on every push to `main` |
-| Cloudflare Workers | **https://textplate.yushi91.com/** | `cf deploy web/dist`, run by hand |
+| Cloudflare Pages | **https://textplate.yushi91.com/** | Git-connected: Cloudflare clones the repo and runs the build itself on every push |
+| GitHub Pages | **https://realyushi.github.io/textplate/** | `.github/workflows/pages.yml`, automatic on every push to `main` |
 
-Only the Pages URL is guaranteed current. The Worker is a manual deploy, so it
-lags until someone runs that command. Both serve identical bytes when they are
-in step (verified by `shasum` on the fetched HTML).
+Both refresh on every push, from the same source and the same build command, so
+neither can lag. `https://textplate.pages.dev/` serves the same project under
+its default hostname.
 
-Cloudflare **Pages** is not the Cloudflare half here. It is an assets-only
-**Worker** with `domains: ["textplate.yushi91.com"]` in
-`cloudflare.config.ts`. `cf pages deploy` refuses outright — "Legacy Pages is
-not supported in 'cf'" — and a Pages project would be a third copy of the same
-file to keep current.
+Cloudflare **Pages** is the git-connected project (`textplate`, production
+branch `main`). It needs no `wrangler pages deploy` and no Cloudflare token in
+GitHub: Cloudflare pulls the commit, runs the same build, and publishes. The
+project was created with:
 
-Workers Builds (Cloudflare's own git-connected CI) cannot drive this either: it
-fails with "unable to verify Worker" because an asset-only Worker has no script
-for the build runner to find. So the Cloudflare side is either a manual
-`cf deploy` or a step added to the GitHub workflow.
+| setting | value |
+| --- | --- |
+| build command | `node web/build.mjs && node web/_test.mjs` |
+| build output directory | `web/dist` |
+| root directory | *(repo root)* |
+| environment variables | `SKIP_DEPENDENCY_INSTALL=1`, `NODE_VERSION=22` |
+| custom domain | `textplate.yushi91.com` (CNAME to `textplate.pages.dev`, proxied) |
+
+`SKIP_DEPENDENCY_INSTALL` is belt and braces: the repo has no `package.json`, so
+nothing would be installed anyway, but the flag makes that explicit and costs
+one line. `_test.mjs` is in the build command on purpose — it is what makes a
+published artefact trustworthy, and a failing test fails the deployment.
+
+One consequence of git-connecting a Pages project: it cannot be switched back to
+Direct Upload. `wrangler pages deploy web/dist --project-name textplate` errors
+out. That is fine — the repo push is the deploy.
+
+The Cloudflare Worker that used to serve `textplate.yushi91.com` is gone: the
+domain is now a Pages custom domain. The Worker was assets-only, which is why
+Workers Builds could not drive it ("unable to verify Worker" — there is no
+script for the build runner to find) and why it needed a hand-run `cf deploy`
+that kept falling behind. `cloudflare.config.ts` and the `cf` dev dependency are
+deleted with it.
 
 There is nothing to host but one file. The app has no server-side code, no API
 calls, no cookies, and no build step on the host; the only browser storage it
@@ -330,19 +348,15 @@ on their own machine. Any static host works, and so does `file://`.
 
 ```bash
 node build.mjs                     # writes dist/index.html + dist/textplate.html
-cf deploy web/dist                 # Cloudflare, custom domain from cloudflare.config.ts
 ```
 
-`cloudflare.config.ts` holds the Worker name and the domain, because
-`cf deploy` takes the name from there (or from `package.json`, or the directory
-name) and attaches a custom domain only through that file. A DNS CNAME pointing
-at a `workers.dev` hostname does not work — it proxies to itself and returns
-522.
+There is no deploy command in this repo. Both hosts build from a push: GitHub
+Pages does it in Actions, Cloudflare Pages does it on its own runners. Nothing
+here needs a Cloudflare API token, an account ID, or a committed `dist/`.
 
-Setting `domains` disables the `workers.dev` route for that deployment, so there
-is one canonical URL rather than two. The Pages site and this one are both
-live and serve identical bytes; Pages rebuilds on every push, Cloudflare is
-deployed by hand.
+The custom domain is a plain DNS CNAME — `textplate` → `textplate.pages.dev`,
+proxied — plus the Pages project's domain entry. Both are Cloudflare-dashboard
+state, not repo state, so there is nothing to keep in a config file.
 
 Cloudflare Pages, GitHub Pages, Netlify, Vercel, S3 + CloudFront, and `python3
 -m http.server` are all the same exercise: serve `dist/` and open `/`. No

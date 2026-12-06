@@ -46,31 +46,32 @@ Python 3.10+, no GUI toolkit needed. Node is only needed for the browser app;
 The browser app is not in the repository (`web/dist/` is generated, and 2.5 MB of
 inlined fonts does not belong in git) — build it once with the command above.
 
-Live at **https://realyushi.github.io/textplate/**, published by
+Live at **https://textplate.yushi91.com/**, a git-connected Cloudflare Pages
+project: Cloudflare clones the repo on every push and runs the build
+(`node web/build.mjs && node web/_test.mjs`) itself. No token, no workflow step,
+and the custom domain is a CNAME to the project.
+
+Also at **https://realyushi.github.io/textplate/**, published by
 `.github/workflows/pages.yml` on every push to `main`: it builds the single file,
 runs the watertight-mesh test against the artefact it just built, and publishes
 `web/dist/`. No `npm install`, no lockfile, no secrets.
 
-Also at **https://textplate.yushi91.com/**: the same bytes, as an assets-only
-Cloudflare Worker. This one is **not** on a hook — it is `cf deploy web/dist`
-run by hand, so it only moves when someone runs it. Prefer the GitHub Pages URL
-if you want the newest build.
+The same project answers on **https://textplate.pages.dev/**.
 
-Cloudflare Pages is not used. `cf pages deploy` refuses ("Legacy Pages is not
-supported in 'cf'"), and the Worker already serves the domain, so a Pages
-project would be a second deployment path to keep in step for no gain.
+Both hosts build from a push, so neither can lag. There is no deploy command to
+remember and no Cloudflare credential in this repository.
 
 To host it somewhere else instead, upload `web/dist/` to any static host. The
 build writes both `textplate.html` and `index.html`, so a host that serves
 `index.html` by default needs no routing rules:
 
 ```bash
-npx wrangler pages deploy web/dist    # any static host, e.g. Cloudflare Pages
+npx wrangler pages deploy web/dist    # any static host, e.g. a new Pages project
 ```
 
 There is no server-side code and no API: the only thing the app stores is the
 current design, in the visitor's own `localStorage`. GitHub Pages, Cloudflare
-Workers, Netlify, S3, or `python3 -m http.server` all work the same way. See
+Pages, Netlify, S3, or `python3 -m http.server` all work the same way. See
 [`web/README.md`](web/README.md#hosting) for the size and compression numbers.
 
 ---

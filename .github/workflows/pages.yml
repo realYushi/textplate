@@ -52,51 +52,10 @@ jobs:
         with:
           path: web/dist
 
-  # GitHub Pages is the guaranteed-current host. This job pushes the same
-  # artefact to the Cloudflare Worker behind textplate.yushi91.com, so the two
-  # cannot drift: before this existed, the Worker only moved when someone
-  # remembered to run `cf deploy` by hand, and it silently served an older file.
-  #
-  # It is a separate job so a Cloudflare failure never blocks the Pages deploy,
-  # and it skips cleanly when the token is absent (a fork, or a clone without
-  # the secret) rather than failing every push.
-  cloudflare:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Is the Cloudflare token configured?
-        id: check
-        env:
-          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ]; then
-            echo "have=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "have=no" >> "$GITHUB_OUTPUT"
-            echo "::notice::No CLOUDFLARE_API_TOKEN/ACCOUNT_ID secret; skipping the Worker deploy."
-          fi
-
-      # Rebuilt rather than shared with the Pages job: passing an artefact
-      # between jobs needs a download step, and the build is 6 s. Same source,
-      # same command, so the bytes are identical by construction.
-      - name: Build the single-file app
-        if: steps.check.outputs.have == 'yes'
-        run: node web/build.mjs && node web/_test.mjs
-
-      - name: Deploy the Worker
-        if: steps.check.outputs.have == 'yes'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes cf@^1.0.0-rc.7 deploy web/dist
-
+  # There is no Cloudflare deploy step here on purpose. Cloudflare Pages is a
+  # git-connected project: Cloudflare clones this repository and runs the same
+  # build itself on every push, so there is nothing to upload from Actions and
+  # no Cloudflare token or account ID in this repository's secrets.
   deploy:
     needs: build
     runs-on: ubuntu-latest
