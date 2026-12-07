@@ -244,7 +244,6 @@ and the JSON file both map 1:1 onto its fields.
 
 ## Licence
 
-No licence has been chosen for this repository yet, so all rights are reserved
-by default. The third-party code and fonts bundled with it are a separate
-matter, and their notices are in
-[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+TextPlate is available under the [MIT License](LICENSE). Bundled libraries and
+fonts are covered by their respective licences. See
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) for the details.

@@ -2,7 +2,7 @@
 /**
  * Bundle the app into a self-contained HTML file that opens from disk.
  * esbuild resolves the JavaScript modules. This script embeds the resulting
- * browser script, stylesheet, vendored libraries, fonts and logo.
+ * browser script, stylesheet, vendored libraries, fonts, logo and licences.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -68,9 +68,19 @@ for (const entry of [stylesheetTag, appTag, logoSrc]) {
   if (!html.includes(entry)) throw new Error(`Missing build entry in index.html: ${entry}`);
 }
 const logo = fs.readFileSync(path.join(here, "logo.png")).toString("base64");
+const notices = [
+  "../LICENSE",
+  "../THIRD-PARTY-NOTICES.md",
+  "../licenses/BSL-1.0.txt",
+  "../licenses/MIT.txt",
+  "../licenses/ISC.txt",
+  "fonts/README.md",
+  "fonts/licenses/OFL-1.1.txt",
+  "fonts/licenses/Apache-2.0.txt",
+].map((file) => read(file).trimEnd()).join("\n\n");
 const out = html
   .replace(logoSrc, `src="data:image/png;base64,${logo}"`)
-  .replace(stylesheetTag, () => `<style>\n${read("styles.css")}</style>`)
+  .replace(stylesheetTag, () => `<!--\n${notices}\n-->\n<style>\n${read("styles.css")}</style>`)
   .replace(/<script src="(libs\/[^"\n]+)"><\/script>/g,
     (_tag, file) => `<script>/* ${file} */\n${read(file)}\n</script>`)
   .replace(appTag, () => `<script>\n${script.text}</script>`);
