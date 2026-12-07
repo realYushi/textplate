@@ -68,7 +68,7 @@ for (const entry of [stylesheetTag, appTag, logoSrc]) {
   if (!html.includes(entry)) throw new Error(`Missing build entry in index.html: ${entry}`);
 }
 const logo = fs.readFileSync(path.join(here, "logo.png")).toString("base64");
-const notices = [
+const noticeFiles = [
   "../LICENSE",
   "../THIRD-PARTY-NOTICES.md",
   "../licenses/BSL-1.0.txt",
@@ -77,7 +77,18 @@ const notices = [
   "fonts/README.md",
   "fonts/licenses/OFL-1.1.txt",
   "fonts/licenses/Apache-2.0.txt",
-].map((file) => read(file).trimEnd()).join("\n\n");
+];
+// A licence file that never reaches that list is the mistake worth catching:
+// the page would then ship narrower terms than the repository grants.
+const unshipped = ["../licenses", "fonts/licenses"]
+  .flatMap((dir) => fs.readdirSync(path.join(here, dir))
+    .filter((file) => file.endsWith(".txt"))
+    .map((file) => `${dir}/${file}`))
+  .filter((file) => !noticeFiles.includes(file));
+if (unshipped.length) {
+  throw new Error(`Licence file not carried into the page: ${unshipped.join(", ")}`);
+}
+const notices = noticeFiles.map((file) => read(file).trimEnd()).join("\n\n");
 const out = html
   .replace(logoSrc, `src="data:image/png;base64,${logo}"`)
   .replace(stylesheetTag, () => `<!--\n${notices}\n-->\n<style>\n${read("styles.css")}</style>`)
@@ -91,6 +102,11 @@ const outPath = path.join(distDir, "textplate.html");
 fs.writeFileSync(outPath, out);
 // Static hosts serve index.html by default. Both names contain the full app.
 fs.writeFileSync(path.join(distDir, "index.html"), out);
+// Nobody opens a 2.5 MB page to look for its terms, so check the bytes on disk
+// instead of the string we meant to write.
+if (!fs.readFileSync(outPath, "utf8").includes(notices)) {
+  throw new Error("Licence notices did not survive into dist/textplate.html");
+}
 
 const kb = (Buffer.byteLength(out) / 1024).toFixed(0);
 console.log(`wrote ${path.relative(process.cwd(), outPath)} (${kb} KB)`);
