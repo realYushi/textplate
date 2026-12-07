@@ -26,11 +26,18 @@ from .geom import as_multipolygon, even_odd
 PX = 1024  # flattening resolution (pixels per em)
 CURVE_STEPS = 10  # segments per quadratic bezier
 
+# macOS keeps fonts in these four, Linux in the XDG dirs and /usr/share/fonts,
+# where the faces sit in per-family subdirectories. A machine with none of them
+# still works if the caller names a file.
 FONT_DIRS = [
     os.path.expanduser("~/Library/Fonts"),
     "/Library/Fonts",
     "/System/Library/Fonts",
     "/System/Library/Fonts/Supplemental",
+    os.path.expanduser("~/.local/share/fonts"),
+    os.path.expanduser("~/.fonts"),
+    "/usr/local/share/fonts",
+    "/usr/share/fonts",
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fonts"),
 ]
 
@@ -62,7 +69,7 @@ def all_font_files() -> dict[str, str]:
         if not os.path.isdir(d):
             continue
         for pat in ("*.ttf", "*.otf", "*.ttc", "*.otc"):
-            for p in sorted(glob.glob(os.path.join(d, pat))):
+            for p in sorted(glob.glob(os.path.join(d, "**", pat), recursive=True)):
                 found.setdefault(os.path.splitext(os.path.basename(p))[0].lower(), p)
     return found
 
