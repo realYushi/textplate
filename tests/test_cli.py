@@ -27,6 +27,11 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The thinning test below measures a stroke width, which is a property of the
+# face. Naming one from the repo keeps the number the same on every machine;
+# leaving it to the default would measure whatever font the box happens to
+# have, and Linux and macOS disagree (0.44 mm against 0.81 mm at 4 mm text).
+FONT = os.path.join(ROOT, "web", "fonts", "f_AlfaSlabOne.ttf")
 
 
 def run(*args: str) -> subprocess.CompletedProcess:
@@ -79,12 +84,12 @@ class TextplateCliTest(unittest.TestCase):
         """
         from textplate.model import Config, build, min_feature
 
-        thin = build(Config(text="Yushi", size_line1=1.2, size_line2=1.2))
+        thin = build(Config(text="Yushi", size_line1=1.2, size_line2=1.2, font=FONT))
         self.assertLess(min_feature(thin.relief_2d), 0.45)
         self.assertTrue(any("0.4 mm nozzle" in w for w in thin.warnings), thin.warnings)
 
         # 2.5 lines: printable, and both sides must agree that it is.
-        ok = build(Config(text="Yushi", size_line1=4.0, size_line2=4.0))
+        ok = build(Config(text="Yushi", size_line1=4.0, size_line2=4.0, font=FONT))
         self.assertGreater(min_feature(ok.relief_2d), 0.45)
         self.assertEqual([w for w in ok.warnings if "nozzle" in w], [])
 
