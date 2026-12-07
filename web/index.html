@@ -224,6 +224,11 @@
           </div>
         </div>
       </div>
+      <!-- End of the panel, not a strip under the canvas: the canvas is the
+           product and this is small print, so it sits after the last setting.
+           The beer button lives in the top bar beside the export, and moves
+           down here when the layout stacks, because a phone hides that bar. -->
+      <div class="lic" id="licRow"><span>Free and MIT licensed.</span></div>
     </div>
   </aside>
 
@@ -255,6 +260,15 @@
       <button class="btn" id="btnCfgSave" data-adv title="Save this design as JSON the CLI can read">Save config</button>
       <button class="btn" id="btnCfgLoad" data-adv title="Open a config written here or by the CLI">Load config</button>
       <input type="file" id="cfgFile" accept=".json,application/json" hidden>
+      <!-- Their button, drawn here instead of loaded from their CDN: their
+           snippet pulls a stylesheet, a font and an image from
+           cdnjs.buymeacoffee.com on every visit, and this page opens with no
+           network at all. Placed before the primary so the export keeps the
+           corner and this reads as the thing after it in the row. -->
+      <a class="bmc" id="bmcLink" href="https://buymeacoffee.com/yushi.cui" target="_blank" rel="noopener"
+         aria-label="Buy me a beer" title="Free and MIT licensed. Buy me a beer if it saved you a minute.">
+        <span aria-hidden="true">🍺</span>Buy me a beer
+      </a>
       <button class="btn primary" id="btn3mf" title="Generate a 3MF with filament colors">Generate 3MF</button>
     </div>
     <div class="viewwrap">
@@ -286,17 +300,6 @@
         <span class="for-touch">one finger to rotate · two to pan and zoom</span>
       </div>
     </div>
-    <!-- One line under the canvas, carrying the same button buymeacoffee.com
-         hands out, drawn here instead of loaded from them: their snippet pulls
-         a stylesheet, a font and an image from cdnjs.buymeacoffee.com on every
-         visit, and this page is meant to open with no network at all. Same
-         yellow pill, same wording, one anchor. -->
-    <footer class="foot">
-      <span>Free and MIT licensed.</span>
-      <a class="bmc" href="https://buymeacoffee.com/yushi.cui" target="_blank" rel="noopener">
-        <span aria-hidden="true">🍺</span>Buy me a beer
-      </a>
-    </footer>
   </main>
 </div>
 

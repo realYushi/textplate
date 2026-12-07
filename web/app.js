@@ -1934,19 +1934,35 @@ function applySplit(next, save = true) {
   const generateButton = $("btn3mf");
   const stageBar = generateButton.parentElement;
   const modeToggle = $("uimode");
+  const beerLink = $("bmcLink");
 
-  // Move the same button so its export handler and state survive a resize.
-  function positionGenerateButton() {
-    const stacked = isStacked();
-    const parent = stacked ? modeToggle.parentElement : stageBar;
-    if (generateButton.parentElement === parent) return;
-    const hadFocus = document.activeElement === generateButton;
-    parent.insertBefore(generateButton, stacked ? modeToggle : null);
-    if (hadFocus) generateButton.focus({ preventScroll: true });
+  // Move the same nodes so their handlers and state survive a resize: the
+  // export goes to the brand row, and the pill goes to the licence line at the
+  // end of the panel, because the bar is display:none once the layout stacks
+  // and a link nobody can reach is not a link. Order matters in the bar, the
+  // pill sits before the export.
+  function place(node, parent, before) {
+    if (!node || !parent) return;
+    if (node.parentElement === parent && node.nextElementSibling === before) return;
+    const hadFocus = document.activeElement === node;
+    parent.insertBefore(node, before);
+    if (hadFocus) node.focus({ preventScroll: true });
+  }
+
+  function positionExportRow() {
+    if (isStacked()) {
+      // A phone cannot show the bar at all, so the pill goes to the licence row
+      // at the end of the panel, where the same sentence already is.
+      place(beerLink, $("licRow"), null);
+      place(generateButton, modeToggle.parentElement, modeToggle);
+    } else {
+      place(generateButton, stageBar, null);
+      place(beerLink, stageBar, generateButton);
+    }
   }
 
   applySplit(split, false);
-  positionGenerateButton();
+  positionExportRow();
 
   // A window resize can make a stored width impossible (a wide panel on a
   // narrow screen). applySplit already clamps what it renders, so this only
@@ -1958,7 +1974,7 @@ function applySplit(next, save = true) {
     raf = requestAnimationFrame(() => {
       raf = 0;
       applySplit(split, false);
-      positionGenerateButton();
+      positionExportRow();
       dirty = true;
     });
   });
