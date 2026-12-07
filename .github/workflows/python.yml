@@ -1,0 +1,41 @@
+name: Python
+
+# The Pages workflow builds and publishes the browser app and never imports
+# `textplate/`. These tests are the only check the Python side has, so they run
+# on their own trigger: a change to `textplate/` cannot reach them through the
+# Pages job, and a broken mesh pipeline should not block a deploy.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # 3.10 is the floor pyproject.toml claims, 3.13 is what the venv here
+      # runs. The tests shell out to `python -m textplate`, so a version the
+      # floor claim is wrong about fails here rather than on a user's machine.
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # Installs numpy, shapely and freetype-py from the metadata, so a broken
+      # pyproject.toml fails before any test runs.
+      - name: Install the package
+        run: pip install .
+
+      - name: Run the tests
+        run: python -m unittest discover -s tests -q
