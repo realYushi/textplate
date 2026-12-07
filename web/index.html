@@ -286,13 +286,16 @@
         <span class="for-touch">one finger to rotate · two to pan and zoom</span>
       </div>
     </div>
-    <!-- One line under the canvas. A plain link, not their button: the button
-         fetches an image and a script from buymeacoffee.com on every visit, and
-         this page is meant to open with no network at all. Nothing here is
-         styled as an action, because it is not part of the work. -->
+    <!-- One line under the canvas, carrying the same button buymeacoffee.com
+         hands out, drawn here instead of loaded from them: their snippet pulls
+         a stylesheet, a font and an image from cdnjs.buymeacoffee.com on every
+         visit, and this page is meant to open with no network at all. Same
+         yellow pill, same wording, one anchor. -->
     <footer class="foot">
       <span>Free and MIT licensed.</span>
-      <a href="https://buymeacoffee.com/yushi.cui" target="_blank" rel="noopener">Buy me a coffee</a>
+      <a class="bmc" href="https://buymeacoffee.com/yushi.cui" target="_blank" rel="noopener">
+        <span aria-hidden="true">🍺</span>Buy me a beer
+      </a>
     </footer>
   </main>
 </div>
