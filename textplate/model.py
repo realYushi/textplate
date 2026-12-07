@@ -228,17 +228,17 @@ def _make_ear(cfg: Config, cx: float, cy: float):
     if cfg.ring_style == "slot":
         hole = unary_union(
             [
-                Point(cx, cy).buffer(r_hole, resolution=96),
+                Point(cx, cy).buffer(r_hole, quad_segs=96),
                 box(cx - d * cfg.ring_slot / 2, cy - r_hole, cx + d * cfg.ring_slot / 2, cy + r_hole),
             ]
         )
         hole = clean(hole, eps=0.01)
-        ear = clean(hole.buffer(wall, join_style="mitre", resolution=96), eps=0.01)
+        ear = clean(hole.buffer(wall, join_style="mitre", quad_segs=96), eps=0.01)
     elif cfg.ring_style == "tab":
-        hole = Point(cx, cy).buffer(r_hole, resolution=96)
-        ear = Point(cx, cy).buffer(r_out, resolution=96)
+        hole = Point(cx, cy).buffer(r_hole, quad_segs=96)
+        ear = Point(cx, cy).buffer(r_out, quad_segs=96)
     elif cfg.ring_style == "hole":
-        return None, Point(cx, cy).buffer(r_hole, resolution=96)
+        return None, Point(cx, cy).buffer(r_hole, quad_segs=96)
     else:
         raise ValueError("ring_style must be tab|slot|hole")
 
@@ -365,7 +365,7 @@ def build(cfg: Config) -> Build:
         ear_geom, hole_geom = _make_ear(cfg, cx, cy)
 
     # ---- base plate -----------------------------------------------------
-    base = clean(relief.buffer(cfg.outline, join_style="round", resolution=16))
+    base = clean(relief.buffer(cfg.outline, join_style="round", quad_segs=16))
     if ear_geom is not None:
         base = clean(unary_union([base, ear_geom]))
     if hole_geom is not None:
@@ -416,7 +416,7 @@ def build(cfg: Config) -> Build:
         cy = (miny + maxy) / 2
         n = max(1, int(cfg.magnet_count))
         holes = [
-            Point((minx + maxx) / 2 + (i - (n - 1) / 2) * cfg.magnet_spacing, cy).buffer(r, resolution=96)
+            Point((minx + maxx) / 2 + (i - (n - 1) / 2) * cfg.magnet_spacing, cy).buffer(r, quad_segs=96)
             for i in range(n)
         ]
         depth = min(cfg.magnet_depth, h - 0.4)

@@ -111,9 +111,9 @@ def rotate_about(geom, degrees: float, origin=(0.0, 0.0)):
 def ring_annulus(cx, cy, r_out, r_in) -> Polygon:
     from shapely.geometry import Point as P
 
-    outer = P(cx, cy).buffer(r_out, resolution=128)
+    outer = P(cx, cy).buffer(r_out, quad_segs=128)
     if r_in > 0:
-        inner = P(cx, cy).buffer(r_in, resolution=128)
+        inner = P(cx, cy).buffer(r_in, quad_segs=128)
         return outer.difference(inner)
     return outer
 
