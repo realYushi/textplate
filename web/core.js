@@ -18,6 +18,10 @@
 
 const CURVE_STEPS = 10;
 const CLIP_SCALE = 1000; // clipper works in integers: 1/1000 mm
+/* Thinnest stroke worth printing, in mm. A 0.4 mm nozzle struggles below it.
+ * textplate/model.py names the same number, and tests/test_cli.py fails when
+ * the two drift apart. */
+const THIN_STROKE_MM = 0.45;
 const SHELLS = new Set(["base", "plate_top"]);
 const OV = 0.15;         // mm of overlap between stacked parts
 
@@ -1428,12 +1432,12 @@ function buildOnce(cfg, font, opts = {}) {
   // thin-feature warning via erosion probe (several offset rounds — not for fast mode)
   if (!fast) {
     const thin = minFeature(textPolys);
-    if (thin > 0 && thin < 0.45) warn.push(`thinnest text feature ≈ ${thin.toFixed(2)} mm — risky with a 0.4 mm nozzle`);
+    if (thin > 0 && thin < THIN_STROKE_MM) warn.push(`thinnest text feature ≈ ${thin.toFixed(2)} mm — risky with a 0.4 mm nozzle`);
     // Emoji are line-art, so icons hit this limit sooner than text does: at
     // 11 mm, ❤️ has a 0.62 mm stroke but ⭐ only 0.44 mm.
     if (iconPolys) {
       const thinIcon = minFeature(iconPolys);
-      if (thinIcon > 0 && thinIcon < 0.45) {
+      if (thinIcon > 0 && thinIcon < THIN_STROKE_MM) {
         warn.push(`thinnest icon stroke ≈ ${thinIcon.toFixed(2)} mm — enlarge the icon or pick a chunkier one`);
       }
     }
@@ -1591,10 +1595,9 @@ function makeEar(c, cx, cy, rOut, dir) {
  * survives, times two. (Erosion by `d` kills anything thinner than `2d`.)
  */
 function minFeature(polys) {
-  const THIN = 0.45; // below this a 0.4 mm nozzle struggles
   // Fast path: survives the threshold erosion -> nothing to warn about.
-  if (offset(polys, -THIN / 2).length) return THIN;
-  let lo = 0.0, hi = THIN / 2;
+  if (offset(polys, -THIN_STROKE_MM / 2).length) return THIN_STROKE_MM;
+  let lo = 0.0, hi = THIN_STROKE_MM / 2;
   for (let i = 0; i < 6; i++) {
     const mid = (lo + hi) / 2;
     if (offset(polys, -mid).length) lo = mid; else hi = mid;

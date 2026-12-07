@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -82,15 +83,23 @@ class TextplateCliTest(unittest.TestCase):
         stroke — 2.5 extrusion lines — was called risky by `make` and fine by
         the preview of the same design.
         """
-        from textplate.model import Config, build, min_feature
+        from textplate.model import Config, THIN_STROKE_MM, build, min_feature
+
+        # The app's copy of the number, read from its source: both front-ends
+        # answering the same question differently is the bug this guards, and a
+        # literal in this file would not notice one side moving.
+        core = open(os.path.join(ROOT, "web", "core.js"), encoding="utf-8").read()
+        found = re.search(r"^const THIN_STROKE_MM = ([\d.]+);", core, re.MULTILINE)
+        self.assertIsNotNone(found, "web/core.js has no THIN_STROKE_MM")
+        self.assertEqual(float(found.group(1)), THIN_STROKE_MM)
 
         thin = build(Config(text="Yushi", size_line1=1.2, size_line2=1.2, font=FONT))
-        self.assertLess(min_feature(thin.relief_2d), 0.45)
+        self.assertLess(min_feature(thin.relief_2d), THIN_STROKE_MM)
         self.assertTrue(any("0.4 mm nozzle" in w for w in thin.warnings), thin.warnings)
 
         # 2.5 lines: printable, and both sides must agree that it is.
         ok = build(Config(text="Yushi", size_line1=4.0, size_line2=4.0, font=FONT))
-        self.assertGreater(min_feature(ok.relief_2d), 0.45)
+        self.assertGreater(min_feature(ok.relief_2d), THIN_STROKE_MM)
         self.assertEqual([w for w in ok.warnings if "nozzle" in w], [])
 
     def test_inspect_rejects_a_file_that_is_not_a_3mf(self):
