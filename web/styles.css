@@ -493,6 +493,16 @@
     white-space: nowrap;   /* never wrap into the legend */
   }
   .hint.gone { opacity: 0; }
+  /* The one line under the stage. It carries no action, so it never takes the
+     accent colour or a border of its own; the link is a link because the cursor
+     says so, not because it is painted like a button. */
+  .foot {
+    display: flex; align-items: baseline; gap: 6px; flex: 0 0 auto;
+    padding: 5px 12px; border-top: 1px solid var(--line); background: var(--panel);
+    color: var(--dim2); font-size: 11px;
+  }
+  .foot a { color: var(--dim); text-decoration: none; border-bottom: 1px solid var(--line2); }
+  .foot a:hover { color: var(--fg); border-bottom-color: var(--dim); }
   /* A touch screen has no right button and no wheel, so the mouse wording is a
      lie told to a thumb. `.for-touch` is the only one shown where the primary
      input is coarse; both are in the DOM so neither is a second source of
