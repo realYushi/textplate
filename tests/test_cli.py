@@ -73,7 +73,12 @@ class TextplateCliTest(unittest.TestCase):
         tmf = run("inspect", os.path.join(self.tmp, "k.3mf"))
         self.assertEqual(stl.returncode, 0, stl.stdout)
         self.assertEqual(tmf.returncode, 0, tmf.stdout)
-        self.assertEqual(self._bbox(stl.stdout), self._bbox(tmf.stdout))
+        # Only two decimals are shown, and STL holds float32 while 3MF holds
+        # five decimals, so an extent sitting on a .xx5 tie can print one
+        # hundredth apart in the two files. One hundredth of a millimetre
+        # leaves room for that and is far below anything a printer resolves.
+        for a, b in zip(self._bbox(stl.stdout), self._bbox(tmf.stdout)):
+            self.assertAlmostEqual(a, b, delta=0.01)
         self.assertIn("watertight: yes", tmf.stdout)
 
     def test_the_thin_stroke_threshold_matches_the_app(self):
@@ -134,10 +139,12 @@ class TextplateCliTest(unittest.TestCase):
         self.assertIn("watertight: no", res.stdout)
 
     @staticmethod
-    def _bbox(out: str) -> str:
+    def _bbox(out: str) -> tuple[float, float, float]:
+        """The x, y, z extents `inspect` reports, as numbers."""
         for line in out.splitlines():
             if line.strip().startswith("bbox"):
-                return line.strip()
+                dims = re.findall(r"([\d.]+)\s*×", line + " ×")
+                return tuple(float(d) for d in dims[:3])
         raise AssertionError(f"no bbox in output:\n{out}")
 
 
