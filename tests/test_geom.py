@@ -19,7 +19,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 import numpy as np
-from shapely.geometry import Point, box
+from shapely.geometry import Point, Polygon, box
 
 from textplate.geom import (
     Mesh,
@@ -208,6 +208,38 @@ class WriterTest(unittest.TestCase):
             if md.get("key") == "extruder"
         ]
         self.assertEqual(extruders, ["1", "2"])
+
+
+class WeldTest(unittest.TestCase):
+    """The weld merges the same point, not two points that are close.
+
+    Caps and walls come off the same ring, so they meet on identical floats and
+    nothing else needs merging. Rounding to a grid instead also merged corners
+    that sat inside one grid cell, which folds the wall onto itself and leaves an
+    edge carrying two triangles wound the same way. Where a sub-micron tip fell
+    against that grid decided whether it happened, so one machine got a closed
+    solid and another got two duplicate faces.
+    """
+
+    def test_corners_a_grid_would_merge_keep_their_own_vertices(self):
+        # 8e-5 mm apart, the width of the heart's bottom tip: one grid cell at
+        # 1e-4, two distinct points to a weld that only merges the same point.
+        verts = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [5.00004, 0.0, 0.0], [4.99996, 0.0, 0.0]])
+        welded = Mesh(verts, np.array([[0, 2, 3]])).weld()
+        self.assertEqual(len(welded.verts), 3, "the duplicate collapsed and the tip did not")
+
+    def test_a_knife_edge_tip_extrudes_to_a_closed_solid(self):
+        wedge = Polygon([(-5.0, 0.0), (5.0, 1e-4), (5.0, -1e-4)])
+        ok, info = check_watertight(extrude(wedge, 0.0, 1.0))
+        self.assertTrue(ok, info)
+
+    def test_the_heart_tip_is_closed_at_every_size_it_is_offered_at(self):
+        from textplate import icons
+
+        for size in (5.0, 6.0, 8.0, 11.0, 16.0, 20.0, 30.0):
+            with self.subTest(size=size):
+                ok, info = check_watertight(extrude(icons.make("heart", size), 0.2, 1.0))
+                self.assertTrue(ok, f"{size} mm: {info}")
 
 
 if __name__ == "__main__":

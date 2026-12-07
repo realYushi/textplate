@@ -169,11 +169,20 @@ class Mesh:
     def flipped(self):
         return Mesh(self.verts, self.tris[:, ::-1])
 
-    def weld(self, decimals: int = 4) -> "Mesh":
-        """Merge duplicated vertices (caps and walls are built separately)."""
+    def weld(self) -> "Mesh":
+        """Merge vertices that are the same point (caps and walls are built apart).
+
+        Exact, not to a tolerance. Rounding to a grid of 1e-4 mm also merged a
+        boundary's two corners when they sat closer than that, which folded the
+        wall onto itself and left an edge shared by two triangles wound the same
+        way. Whether a tip landed inside one grid cell or across two decided
+        whether the mesh was closed, so the same design came out hole-free on
+        one machine and with duplicate faces on another. Identical input floats
+        give an identical mesh everywhere, and a tip keeps its own corners.
+        """
         if len(self.verts) == 0:
             return self
-        key = np.round(self.verts, decimals)
+        key = self.verts + 0.0  # -0.0 and 0.0 are the same point
         uniq, inv = np.unique(key, axis=0, return_inverse=True)
         tris = inv.reshape(-1)[self.tris]
         keep = (
