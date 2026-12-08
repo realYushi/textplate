@@ -30,12 +30,14 @@ The full Boost Software License 1.0 text is in
 The full [MIT](licenses/MIT.txt) and [ISC](licenses/ISC.txt) texts accompany
 the copyright notices above when the libraries are redistributed.
 
-## Fonts (`web/fonts/`)
+## Fonts (`textplate/fonts/`)
 
 21 faces, all from Google Fonts. 19 are under the SIL Open Font License 1.1 and
 2 are under Apache 2.0. Per-family copyright lines are in
-[`web/fonts/README.md`](web/fonts/README.md), and the full licence texts are in
-[`web/fonts/licenses/`](web/fonts/licenses/).
+[`textplate/fonts/README.md`](textplate/fonts/README.md), and the full licence
+texts are in [`textplate/fonts/licenses/`](textplate/fonts/licenses/). Both ship
+in the wheel and are inlined into the browser app, so the terms travel with
+whichever copy someone ends up with.
 
 ## The Python package
 

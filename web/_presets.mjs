@@ -44,7 +44,7 @@ for (const f of ["clipper.js", "earcut.min.js", "fflate.min.js", "opentype.min.j
 for (const k of ["ClipperLib", "earcut", "fflate", "opentype"]) globalThis[k] = ctx[k];
 
 const core = await import("./core.js");
-const ebuf = fs.readFileSync(path.join(here, "fonts", "NotoEmoji.ttf"));
+const ebuf = fs.readFileSync(path.join(here, "..", "textplate", "fonts", "NotoEmoji.ttf"));
 const emojiFont = globalThis.opentype.parse(
   ebuf.buffer.slice(ebuf.byteOffset, ebuf.byteOffset + ebuf.byteLength));
 

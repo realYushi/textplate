@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # face. Naming one from the repo keeps the number the same on every machine;
 # leaving it to the default would measure whatever font the box happens to
 # have, and Linux and macOS disagree (0.44 mm against 0.81 mm at 4 mm text).
-FONT = os.path.join(ROOT, "web", "fonts", "f_AlfaSlabOne.ttf")
+FONT = os.path.join(ROOT, "textplate", "fonts", "AlfaSlabOne.ttf")
 
 
 def run(*args: str) -> subprocess.CompletedProcess:

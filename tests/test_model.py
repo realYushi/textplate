@@ -36,7 +36,7 @@ from textplate.model import Config, build, min_feature
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # A face from the repo, for the same reason as tests/test_cli.py: a rule about
 # width should not move because a machine has different fonts installed.
-FONT = os.path.join(ROOT, "web", "fonts", "f_AlfaSlabOne.ttf")
+FONT = os.path.join(ROOT, "textplate", "fonts", "AlfaSlabOne.ttf")
 
 
 def make(**kw) -> Config:

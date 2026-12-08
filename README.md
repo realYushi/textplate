@@ -44,8 +44,9 @@ open web/dist/textplate.html
 The CLI needs Python 3.10+. Building the browser app uses Node.js and npm.
 The generated HTML opens directly in a browser.
 
-The browser app is not in the repository (`web/dist/` is generated, and 2.5 MB of
-inlined fonts does not belong in git) — build it once with the command above.
+The browser app is not in the repository (`web/dist/` is generated) — build it
+once with the command above. The 21 fonts are: they ship inside the Python
+package at `textplate/fonts/`, and the app's build inlines its copy from there.
 
 Live at **https://textplate.yushi91.com/**, served by **GitHub Pages** from
 `.github/workflows/pages.yml` on every push to `main`: the workflow builds the
@@ -217,16 +218,22 @@ promises end to end:
 
 ## Fonts
 
-Any TTF/OTF/TTC on the system works — `textplate fonts` lists them, `--font` accepts
-a family name (`Futura`), a file name (`Impact.ttf`) or an absolute path. When a
-name does not match anything installed, the build says which face it used
-instead, so a design never comes out in a font you did not ask for without a
-line telling you. Bold, heavy faces (Arial Black, Impact, Futura Bold, DIN
-Alternate Bold) print best; hairline fonts get a warning when their strokes fall
-under ~0.4 mm.
+The package ships 21 heavy faces from Google Fonts, so `textplate make` works on
+a machine with none installed and a design looks the same wherever it was made.
+`--font DynaPuff` finds the bundled copy; `textplate fonts` lists it with the
+rest. Any TTF/OTF/TTC on the system works too — `--font` accepts a family name
+(`Futura`), a file name (`Impact.ttf`) or an absolute path. When a name does not
+match anything installed, the build says which face it used instead, so a design
+never comes out in a font you did not ask for without a line telling you. Bold,
+heavy faces (Arial Black, Impact, Futura Bold, DIN Alternate Bold) print best;
+hairline fonts get a warning when their strokes fall under ~0.4 mm.
 
-MakerWorld's DynaPuff is a Google Font: download the TTF and pass
-`--font ~/Downloads/DynaPuff.ttf`.
+The bundled set is the same one the [browser app](https://textplate.yushi91.com/)
+offers in its picker — DynaPuff, AlfaSlabOne, TitanOne, Fredoka, and 17 more.
+When the default (Arial Black) is not on the machine, the fallback is DynaPuff
+then AlfaSlabOne, not whichever filename sorts first, and the build says so.
+Their copyright notices and licence texts are in
+[`textplate/fonts/`](textplate/fonts/), and both travel in the wheel.
 
 ## Printing
 

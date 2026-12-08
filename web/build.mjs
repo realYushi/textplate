@@ -14,7 +14,7 @@ import { EMOJI_FONT, fontFiles } from "./fonts.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (file) => fs.readFileSync(path.join(here, file), "utf8");
 
-const fontDir = path.join(here, "fonts");
+const fontDir = path.join(here, "..", "textplate", "fonts");
 const onDisk = fs.readdirSync(fontDir).filter((file) => /\.(ttf|otf)$/i.test(file)).sort();
 const namesByFile = new Map(Object.entries(fontFiles).map(([name, file]) => [file, name]));
 const missing = [...namesByFile.keys()].filter((file) => !onDisk.includes(file));
@@ -74,13 +74,13 @@ const noticeFiles = [
   "../licenses/BSL-1.0.txt",
   "../licenses/MIT.txt",
   "../licenses/ISC.txt",
-  "fonts/README.md",
-  "fonts/licenses/OFL-1.1.txt",
-  "fonts/licenses/Apache-2.0.txt",
+  "../textplate/fonts/README.md",
+  "../textplate/fonts/licenses/OFL-1.1.txt",
+  "../textplate/fonts/licenses/Apache-2.0.txt",
 ];
 // A licence file that never reaches that list is the mistake worth catching:
 // the page would then ship narrower terms than the repository grants.
-const unshipped = ["../licenses", "fonts/licenses"]
+const unshipped = ["../licenses", "../textplate/fonts/licenses"]
   .flatMap((dir) => fs.readdirSync(path.join(here, dir))
     .filter((file) => file.endsWith(".txt"))
     .map((file) => `${dir}/${file}`))

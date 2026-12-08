@@ -28,8 +28,10 @@ PX = 1024  # flattening resolution (pixels per em)
 CURVE_STEPS = 10  # segments per quadratic bezier
 
 # macOS keeps fonts in these four, Linux in the XDG dirs and /usr/share/fonts,
-# where the faces sit in per-family subdirectories. A machine with none of them
-# still works if the caller names a file.
+# where the faces sit in per-family subdirectories. The last entry ships inside
+# the package, so a wheel carries the same faces the site draws with and a
+# machine with no Arial Black still gets one of them.
+PKG_FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 FONT_DIRS = [
     os.path.expanduser("~/Library/Fonts"),
     "/Library/Fonts",
@@ -39,8 +41,13 @@ FONT_DIRS = [
     os.path.expanduser("~/.fonts"),
     "/usr/local/share/fonts",
     "/usr/share/fonts",
-    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fonts"),
+    PKG_FONTS,
 ]
+
+# Faces the package ships, in the order the fallback prefers them. Arial and
+# Helvetica are not on a Linux box, so without this the last branch below picks
+# whichever filename sorts first — 21 bundled faces, one of them arbitrary.
+SHIPPED_FALLBACKS = ("DynaPuff", "AlfaSlabOne", "TitanOne", "Fredoka")
 
 ALIASES = {
     "anton": "Impact",
@@ -120,6 +127,10 @@ def _resolve(name: str | None) -> tuple[str, str | None]:
     for cand in ("arial black", "arial bold", "helvetica", "arial"):
         if cand in files:
             return files[cand], _fallback_note(name, files[cand])
+    for face in SHIPPED_FALLBACKS:
+        path = os.path.join(PKG_FONTS, f"{face}.ttf")
+        if os.path.isfile(path):
+            return path, _fallback_note(name, path)
     if files:
         path = next(iter(files.values()))
         return path, _fallback_note(name, path)

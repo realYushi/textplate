@@ -17,3 +17,9 @@ textplate = "textplate.cli:main"
 
 [tool.setuptools]
 packages = ["textplate"]
+
+# The faces and their licence texts travel with the code: the OFL requires the
+# copyright notice to ship alongside the font, and a CLI that can name a face it
+# does not have is the bug this wheels in.
+[tool.setuptools.package-data]
+textplate = ["fonts/*.ttf", "fonts/README.md", "fonts/licenses/*.txt"]

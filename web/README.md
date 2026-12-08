@@ -370,7 +370,9 @@ here uses one today.
 ## Develop
 
 ```bash
-python3 -m http.server 8777     # then open http://localhost:8777/index.html
+# from the repo root: the source page fetches ../textplate/fonts/, so a server
+# rooted at web/ would 404 the faces
+python3 -m http.server 8777     # then open http://localhost:8777/web/index.html
 node _test.mjs                  # build 22 variants + 40 icons, assert watertight meshes
 npm run build                   # regenerate dist/textplate.html after npm ci
 node _presets.mjs               # regenerate icons.js after editing the palette
@@ -395,7 +397,8 @@ to `extrudePart`/`groupRings`/`weldContours` that breaks manifoldness shows up
 there immediately, and a stale `icons.js` fails there too, since the test asks
 the generator.
 
-The development server serves the source HTML, CSS, and JavaScript directly.
+The development server serves the source HTML, CSS, and JavaScript directly,
+with `../textplate/fonts/` reached through the repo-root server above.
 `build.mjs` uses esbuild for JavaScript and embeds it with the styles, libraries,
 and fonts in `dist/textplate.html`.
 
@@ -413,7 +416,7 @@ and fonts in `dist/textplate.html`.
 | `icons.js` | **generated** — `ICON_GROUPS`, one SVG path per palette tile |
 | `build.mjs` | bundles JavaScript with esbuild and packages the standalone HTML |
 | `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2 |
-| `fonts/` | the bundled TTFs |
+| `../textplate/fonts/` | the bundled TTFs — the package ships them, the build inlines them from there |
 
 ### Pipeline
 

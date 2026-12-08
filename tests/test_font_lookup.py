@@ -30,7 +30,7 @@ class FontLookupTest(unittest.TestCase):
         self.nested = os.path.join(nested, "DejaVuSans-Bold.ttf")
         # A real face, not a placeholder: the substitution test builds geometry
         # with whatever it lands on, and freetype has to be able to open it.
-        shutil.copy(os.path.join(ROOT, "web", "fonts", "f_AlfaSlabOne.ttf"), self.nested)
+        shutil.copy(os.path.join(ROOT, "textplate", "fonts", "AlfaSlabOne.ttf"), self.nested)
         self.original = text.FONT_DIRS
         text.FONT_DIRS = [self.dir]
         text.all_font_files.cache_clear()
@@ -51,12 +51,48 @@ class FontLookupTest(unittest.TestCase):
         self.assertEqual(text.resolve_font(self.nested), self.nested)
 
     def test_no_fonts_at_all_names_the_way_out(self):
+        # Both the system walk and the package's own directory have to be empty
+        # for this to be reachable now that the wheel ships 21 faces.
+        empty = tempfile.mkdtemp(prefix="textplate-nofonts-")
+        original_pkg = text.PKG_FONTS
         text.FONT_DIRS = []
+        text.PKG_FONTS = empty
         text.all_font_files.cache_clear()
         text._resolve.cache_clear()
-        with self.assertRaises(FileNotFoundError) as caught:
-            text.resolve_font(None)
+        try:
+            with self.assertRaises(FileNotFoundError) as caught:
+                text.resolve_font(None)
+        finally:
+            text.PKG_FONTS = original_pkg
+            text.all_font_files.cache_clear()
+            text._resolve.cache_clear()
         self.assertIn("pass an absolute path", str(caught.exception))
+
+    def test_a_shipped_face_is_found_by_name(self):
+        # The package carries the faces the site draws with, so a name works on
+        # a machine with nothing installed. Index only the package directory:
+        # that is exactly the wheel's situation, without the machine's fonts.
+        text.FONT_DIRS = [text.PKG_FONTS]
+        text.all_font_files.cache_clear()
+        text._resolve.cache_clear()
+        path = text.resolve_font("AlfaSlabOne")
+        self.assertEqual(path, os.path.join(text.PKG_FONTS, "AlfaSlabOne.ttf"))
+        self.assertIsNone(text.resolve_font_note("AlfaSlabOne"))
+        # And a lower-case, spaced spelling of it, which is what people type.
+        self.assertEqual(text.resolve_font("alfa slab one"), path)
+
+    def test_the_default_lands_on_a_shipped_face_without_arial(self):
+        # What a Linux box with no Arial sees: the default name misses, and the
+        # answer is the face the fallback names first rather than whichever
+        # filename sorts first. It says so, too.
+        text.FONT_DIRS = [text.PKG_FONTS]
+        text.all_font_files.cache_clear()
+        text._resolve.cache_clear()
+        path = text.resolve_font("Arial Black")
+        self.assertEqual(path, os.path.join(text.PKG_FONTS, f"{text.SHIPPED_FALLBACKS[0]}.ttf"))
+        note = text.resolve_font_note("Arial Black")
+        self.assertIn("Arial Black", note)
+        self.assertIn(text.SHIPPED_FALLBACKS[0], note)
 
     def test_a_font_that_was_found_says_nothing(self):
         self.assertIsNone(text.resolve_font_note("dejavusans-bold"))
@@ -70,13 +106,13 @@ class FontLookupTest(unittest.TestCase):
         self.assertIsNone(text.resolve_font_note("DejaVu Sans Bold"))
 
     def test_a_missing_name_names_what_it_used_instead(self):
-        # The face here is DejaVu, which is not in the `arial black / arial /
-        # helvetica` fallback list, so the note has to come from the last
-        # branch — the one that used to return whichever file sorted first.
+        # Nothing in the temp directory matches, no Arial or Helvetica is
+        # indexed here, so this lands on the shipped face the fallback names
+        # first — not on whichever file happens to sort first.
         note = text.resolve_font_note("Oswald ExtraBold")
         self.assertIsNotNone(note)
         self.assertIn('font "Oswald ExtraBold" not found', note)
-        self.assertIn("DejaVuSans-Bold", note)
+        self.assertIn(text.SHIPPED_FALLBACKS[0], note)
         self.assertIn("--font", note)
 
     def test_a_note_is_a_warning_on_the_build(self):

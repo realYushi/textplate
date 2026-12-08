@@ -30,11 +30,11 @@ for (const k of ["ClipperLib", "earcut", "fflate", "opentype"]) globalThis[k] = 
 
 const core = await import("./core.js");
 
-const buf = fs.readFileSync(path.join(here, "fonts", "f_DynaPuff.ttf"));
+const buf = fs.readFileSync(path.join(here, "..", "textplate", "fonts", "DynaPuff.ttf"));
 const font = globalThis.opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
 
 // Icons are emoji, so every build needs the emoji font as well as the text one.
-const ebuf = fs.readFileSync(path.join(here, "fonts", "NotoEmoji.ttf"));
+const ebuf = fs.readFileSync(path.join(here, "..", "textplate", "fonts", "NotoEmoji.ttf"));
 const emojiFont = globalThis.opentype.parse(ebuf.buffer.slice(ebuf.byteOffset, ebuf.byteOffset + ebuf.byteLength));
 core.ICONS._font = emojiFont;
 
