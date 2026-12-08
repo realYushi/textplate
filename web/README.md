@@ -269,15 +269,21 @@ slightly higher ambient so the underside of the plate does not go flat.
 **Generate 3MF** exports a Bambu Studio and Orca Slicer project. The button is
 in the tool panel on narrow screens and in the top bar on wide screens.
 Open the file as a project to load the saved colours and filament assignments.
-The project contains one object with separate mesh parts, centered on the A1 mini
-plate. Parts overlap by 0.15 mm on purpose.
+The project contains one object per colour part, centered on the A1 mini plate.
+Parts overlap by 0.15 mm on purpose.
+
+The file is 3MF Core with Bambu's project metadata beside it — one `.model` part,
+no extension required — so a reader that follows only the core spec opens it too
+(lib3mf, Microsoft 3D Viewer, Cura). Bambu Studio's own files keep the meshes in
+separate parts and need the Production Extension; that layout is why Cura cannot
+open a Bambu file, and it is why this one does not use it.
 
 The other two formats are in **Advanced**, for the people who know they want
 them.
 
 | Button | File | Notes |
 | --- | --- | --- |
-| 3MF | `*.3mf` | one multipart object with a saved filament palette (Bambu/Orca) |
+| 3MF | `*.3mf` | one object per colour part, one model part, with a saved filament palette (Bambu/Orca, and any core-spec reader) |
 | STL | `*.stl` | all parts merged, binary STL, millimetres |
 | OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
 | Save config | `*.json` | the whole design, in the spelling `textplate make --config` reads |

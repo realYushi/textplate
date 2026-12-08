@@ -525,28 +525,73 @@ for (const [name, cfg] of Object.entries(cases)) {
   }
 }
 
-/* ---- 3MF packaging: colours must reach the slicer palette ---------------- */
+/* ---- 3MF packaging: colours reach the slicer palette, and any core reader
+ * can open the file. The two promises are checked together because they pull in
+ * opposite directions: Bambu's project metadata is what makes filaments per
+ * part work, the core shape is what makes lib3mf (and Cura, and 3D Viewer)
+ * willing to open it at all. ---- */
 {
   const model = core.buildModel({ mode: "engraved", baseColor: "#1A1A1A", iconColor: "#D6202A" }, font, { emojiFont });
   const parts = model.parts.map((p) => ({ name: p.name, color: p.color, mesh: core.extrudePart(p) }));
   const zip = globalThis.fflate.unzipSync(new Uint8Array(core.to3MF(parts, "t")));
   const dec = new TextDecoder();
+  const names = Object.keys(zip).sort();
   const main = dec.decode(zip["3D/3dmodel.model"]);
   const settings = JSON.parse(dec.decode(zip["Metadata/project_settings.config"]));
   const ms = dec.decode(zip["Metadata/model_settings.config"]);
   const extruders = [...ms.matchAll(/<metadata key="extruder" value="(\d+)"\/>/g)].map((m) => +m[1]);
   const palette = settings.filament_colour;
   const problems = [];
+
+  // Bambu reads project settings only from a file it thinks it wrote.
   if (!/<metadata name="Application">BambuStudio-[\d.]+<\/metadata>/.test(main)) {
     problems.push("missing Bambu Studio project marker");
   }
   if (palette?.join(" ") !== "#1A1A1A #FFFFFF #D6202A") {
     problems.push(`unexpected palette: ${palette}`);
   }
-  // The wrapper and both base parts use slot 1. Text and icon use slots 2 and 3.
-  if (extruders.join(" ") !== "1 1 1 2 3") {
-    problems.push(`unexpected extruder assignments: ${extruders}`);
+  // One extruder per part, in part order, all inside the palette: the base
+  // plate and the second same-coloured part share slot 1.
+  if (extruders.length !== parts.length) {
+    problems.push(`${extruders.length} extruder entries for ${parts.length} parts`);
   }
+  if (extruders.some((e) => e < 1 || e > palette.length)) {
+    problems.push(`extruder outside the palette: ${extruders}`);
+  }
+  if (extruders[0] !== 1) problems.push(`first part is not filament 1: ${extruders}`);
+
+  // Core spec, the part that decides whether lib3mf opens the file at all:
+  // one model part, resources sharing one id space, every reference resolving.
+  const modelParts = names.filter((n) => n.endsWith(".model"));
+  if (modelParts.join() !== "3D/3dmodel.model") {
+    problems.push(`expected one model part, got ${modelParts.join()}`);
+  }
+  const ids = [...main.matchAll(/<(?:object|basematerials) id="(\d+)"/g)].map((m) => m[1]);
+  if (ids.length !== new Set(ids).size) problems.push(`duplicate resource ids: ${ids}`);
+  const objectIds = [...main.matchAll(/<object id="(\d+)"/g)].map((m) => m[1]);
+  const items = [...main.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1]);
+  if (items.join() !== objectIds.join()) problems.push(`build items ${items} vs objects ${objectIds}`);
+  if (items.length !== parts.length) problems.push(`${items.length} build items for ${parts.length} parts`);
+  const settingIds = [...ms.matchAll(/<object id="(\d+)"/g)].map((m) => m[1]);
+  if (settingIds.join() !== objectIds.join()) {
+    problems.push(`model_settings ids ${settingIds} vs objects ${objectIds}`);
+  }
+  // No Bambu-only attributes on core elements: lib3mf warns once per item about
+  // `printable` and a core-only reader has no reason to tolerate it.
+  for (const tag of ["item", "build", "model"]) {
+    const attrs = [...main.matchAll(new RegExp(`<${tag}\\b([^>]*)>`, "g"))]
+      .flatMap((m) => [...m[1].matchAll(/([\w:]+)=/g)].map((a) => a[1]))
+      .filter((a) => !a.startsWith("xmlns") && !(tag === "item" ? ["objectid", "transform", "partnumber"] : ["unit", "xml:lang", "xmlns", "requiredextensions", "name", "displaycolor", "pid", "pindex", "type", "id"]).includes(a));
+    if (attrs.length) problems.push(`<${tag}> carries non-core attributes: ${attrs.join(", ")}`);
+  }
+  const triangleCounts = [...main.matchAll(/<object id="(\d+)"[^>]*>([\s\S]*?)<\/object>/g)]
+    .map((m) => (m[2].match(/<triangle /g) || []).length);
+  if (triangleCounts.join() !== parts.map((p) => p.mesh.tris.length).join()) {
+    problems.push(`triangle counts ${triangleCounts} vs ${parts.map((p) => p.mesh.tris.length)}`);
+  }
+
+  const placements = [...main.matchAll(/<item objectid="\d+" transform="([^"]+)"/g)].map((m) => m[1]);
+  if (placements.length !== parts.length) problems.push(`${placements.length} placements for ${parts.length} parts`);
   const transform = main.match(/<item [^>]*transform="([^"]+)"/)?.[1].split(" ").map(Number);
   const vertices = parts.flatMap((p) => p.mesh.verts);
   for (const axis of [0, 1]) {
@@ -554,11 +599,13 @@ for (const [name, cfg] of Object.entries(cases)) {
     const center = (Math.min(...coords) + Math.max(...coords)) / 2;
     if (!(Math.abs(center - 90) < 0.001)) problems.push(`model is off center on axis ${axis}: ${center}`);
   }
+
   if (problems.length) {
     failures++;
-    console.log("FAIL  3mf colours        " + problems.join("; "));
+    console.log("FAIL  3mf package        " + problems.join("; "));
   } else {
-    console.log(`PASS  3mf colours        ${palette.length} filament(s): ${palette.join(" ")}`);
+    console.log(`PASS  3mf package        ${palette.length} filament(s): ${palette.join(" ")}, `
+      + `${parts.length} objects in one core model part`);
   }
 }
 

@@ -1978,16 +1978,29 @@ export function hexRgb(hex) {
 }
 
 /**
- * Bambu/Orca-compatible 3MF.
+ * 3MF Core with Bambu/Orca's project metadata alongside it.
  *
- * Structure mirrors what Bambu Studio itself writes (this is the only shape in
- * which the slicer picks up per-part filament assignments):
+ * One <object> per colour part, all meshes in the single .model part, no
+ * extensions required, so any reader that follows the core spec opens it:
+ * lib3mf (the Consortium's reference reader, the criterion Bambu Studio's
+ * compatibility page uses), Microsoft 3D Viewer, Cura. The Production Extension
+ * layout — meshes in 3D/Objects/object_1.model, components pointing at them via
+ * p:path — is what Bambu Studio writes for itself, and a reader without that
+ * extension drops the whole build ("Build item not found" is what lib3mf says).
  *
- *   3D/3dmodel.model          ONE object whose <components> point at
- *   3D/Objects/object_1.model the meshes, one <object> per colour part
- *   Metadata/model_settings.config   <part id=i> per part, each with its own
- *                                    "extruder" -> filament slot
- *   Metadata/project_settings.config filament_colour[i] -> slot i+1
+ * Bambu and Orca still get one filament per part: Metadata/model_settings.config
+ * names the same object ids and Metadata/project_settings.config carries the
+ * palette. Resources share a single id space, so the basematerials group takes 1
+ * and parts start at 2 — objects numbered from 1 collide with the group id, and
+ * lib3mf rejects the file with "Duplicate Resource ID".
+ *
+ * The Application string is Bambu Studio's own because the slicer reads project
+ * settings only from files it believes it wrote. Title and Description say what
+ * this actually is.
+ *
+ * No `printable="1"` on the items: that attribute is Bambu's, not the core
+ * spec's, and lib3mf warns once per item about it ("Invalid Attribute in
+ * namespace."). Printability defaults to true, so Bambu loses nothing.
  */
 export function to3MF(parts, title = "textplate") {
   // One filament per DISTINCT colour; parts of the same colour share a slot.
@@ -1999,21 +2012,13 @@ export function to3MF(parts, title = "textplate") {
     return i + 1;
   });
 
-  // 8-4-4-4-12 hex, matching what Bambu Studio writes (it parses these).
-  // The wrapper object is numbered AFTER the volumes it references, exactly as
-  // Bambu Studio does (3 parts -> wrapper id 4). Reusing id 1 for both the
-  // wrapper and its first component makes the reference self-referential.
-  const WRAP = parts.length + 1;
-  const uuid = (n) => `000000${n.toString(16).padStart(2, "0")}-61cb-4c03-9d28-80fed5dfa1dc`;
-  const volUuid = (n) => `000100${n.toString(16).padStart(2, "0")}-81cb-4c03-9d28-80fed5dfa1dc`;
-
   // Keep placement and the project profile on the same A1 mini bed.
   const bedSize = 180;
   let minX = Infinity, maxX = -Infinity;
   let minY = Infinity, maxY = -Infinity;
 
-  /* ---- 3D/Objects/object_1.model: the meshes ---------------------------- */
-  const volObjects = parts.map((p, i) => {
+  const FIRST = 2; // 1 is the basematerials group
+  const objects = parts.map((p, i) => {
     const verts = p.mesh.verts.map(([x, y, z]) => {
       minX = Math.min(minX, x);
       maxX = Math.max(maxX, x);
@@ -2023,86 +2028,62 @@ export function to3MF(parts, title = "textplate") {
     }).join("\n");
     const tris = p.mesh.tris.map((t) =>
       `     <triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("\n");
-    return `  <object id="${i + 1}" p:UUID="${volUuid(i + 1)}" type="model">\n`
+    return `  <object id="${FIRST + i}" type="model" name="${escapeXml(p.name)}"`
+      + ` pid="1" pindex="${i}">\n`
       + `   <mesh>\n    <vertices>\n${verts}\n    </vertices>\n`
       + `    <triangles>\n${tris}\n    </triangles>\n   </mesh>\n  </object>`;
   });
-  const objectsModel = `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
- <metadata name="BambuStudio:3mfVersion">1</metadata>
- <resources>
-${volObjects.join("\n")}
- </resources>
-</model>
-`;
-
-  /* ---- 3D/3dmodel.model: one object made of those volumes --------------- */
-  const components = parts.map((_, i) =>
-    `    <component p:path="/3D/Objects/object_1.model" objectid="${i + 1}"`
-    + ` p:UUID="${uuid(i + 1)}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>`);
-  // Bambu Studio and Orca use the Application prefix to load project settings.
+  const mats = parts.map((p) =>
+    `  <base name="${escapeXml(p.name)}" displaycolor="${rgbToHex8(p.color)}"/>`);
   const placement = minX === Infinity
     ? "0 0 0"
     : `${f3((bedSize - minX - maxX) / 2)} ${f3((bedSize - minY - maxY) / 2)} 0`;
+  const transform = `1 0 0 0 1 0 0 0 1 ${placement}`;
+
   const mainModel = `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">
  <metadata name="Application">BambuStudio-02.00.00.00</metadata>
  <metadata name="BambuStudio:3mfVersion">1</metadata>
  <metadata name="Title">${escapeXml(title)}</metadata>
  <metadata name="Description">Generated by textplate</metadata>
  <resources>
-  <object id="${WRAP}" p:UUID="${uuid(0)}" type="model">
-   <components>
-${components.join("\n")}
-   </components>
-  </object>
+  <basematerials id="1">
+${mats.join("\n")}
+  </basematerials>
+${objects.join("\n")}
  </resources>
- <build p:UUID="00000000-b1ec-4553-aec9-835e5b724bb4">
-  <item objectid="${WRAP}" p:UUID="00000001-b1ec-4553-aec9-835e5b724bb4" transform="1 0 0 0 1 0 0 0 1 ${placement}" printable="1"/>
+ <build>
+${parts.map((_, i) =>
+    `  <item objectid="${FIRST + i}" transform="${transform}"/>`).join("\n")}
  </build>
 </model>
 `;
 
   /* ---- Metadata/model_settings.config: part -> extruder ----------------- */
-  const partEntries = parts.map((p, i) => {
-    const faces = p.mesh.tris.length;
-    return `    <part id="${i + 1}" subtype="normal_part" uuid="${volUuid(i + 1).replace(/-81cb/, "-91cb")}">\n`
-      + `      <metadata key="name" value="${escapeXml(p.name)}"/>\n`
-      + `      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n`
-      + `      <metadata key="source_object_id" value="${i}"/>\n`
-      + `      <metadata key="source_volume_id" value="0"/>\n`
-      + `      <metadata key="source_offset_x" value="0"/>\n`
-      + `      <metadata key="source_offset_y" value="0"/>\n`
-      + `      <metadata key="source_offset_z" value="0"/>\n`
-      + `      <metadata key="extruder" value="${slot[i]}"/>\n`
-      + `      <mesh_stat face_count="${faces}" edges_fixed="0" degenerate_facets="0"`
+  const objectEntries = parts.map((p, i) => {
+    const id = FIRST + i;
+    return `  <object id="${id}">\n`
+      + `   <metadata key="name" value="${escapeXml(p.name)}"/>\n`
+      + `   <metadata key="extruder" value="${slot[i]}"/>\n`
+      + `   <metadata face_count="${p.mesh.tris.length}" edges_fixed="0" degenerate_facets="0"`
       + ` facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n`
-      + `    </part>`;
+      + `  </object>`;
   });
-  const faceTotal = parts.reduce((a, p) => a + p.mesh.tris.length, 0);
   const modelSettings = `<?xml version="1.0" encoding="UTF-8"?>
 <config>
-  <object id="${WRAP}">
-    <metadata key="name" value="${escapeXml(title)}"/>
-    <metadata key="extruder" value="${slot[0]}"/>
-    <metadata face_count="${faceTotal}"/>
-${partEntries.join("\n")}
-  </object>
+${objectEntries.join("\n")}
   <plate>
     <metadata key="plater_id" value="1"/>
     <metadata key="plater_name" value=""/>
     <metadata key="locked" value="false"/>
     <metadata key="filament_map_mode" value="Auto For Flush"/>
-    <model_instance>
-      <metadata key="object_id" value="${WRAP}"/>
-      <metadata key="instance_id" value="0"/>
-      <metadata key="identify_id" value="1"/>
-    </model_instance>
+${parts.map((_, i) =>
+    `    <model_instance>\n`
+    + `      <metadata key="object_id" value="${FIRST + i}"/>\n`
+    + `      <metadata key="instance_id" value="0"/>\n`
+    + `      <metadata key="identify_id" value="${i + 1}"/>\n`
+    + `    </model_instance>`).join("\n")}
   </plate>
-  <assemble>
-   <assemble_item object_id="${WRAP}" instance_id="0" transform="1 0 0 0 1 0 0 0 1 0 0 0" offset="0 0 0" />
-${parts.map((_, i) => `   <assemble_item object_id="${WRAP}" volume_id="${i}" transform="1 0 0 0 1 0 0 0 1 0 0 0" />`).join("\n")}
-  </assemble>
 </config>
 `;
 
@@ -2143,17 +2124,11 @@ ${parts.map((_, i) => `   <assemble_item object_id="${WRAP}" volume_id="${i}" tr
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
  <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 </Relationships>`;
-  const modelRels = `<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
- <Relationship Target="/3D/Objects/object_1.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
-</Relationships>`;
 
   const files = {
     "[Content_Types].xml": strToU8(contentTypes),
     "_rels/.rels": strToU8(rels),
     "3D/3dmodel.model": strToU8(mainModel),
-    "3D/_rels/3dmodel.model.rels": strToU8(modelRels),
-    "3D/Objects/object_1.model": strToU8(objectsModel),
     "Metadata/model_settings.config": strToU8(modelSettings),
     "Metadata/project_settings.config": strToU8(projectSettings),
   };
