@@ -150,5 +150,138 @@ class TextplateCliTest(unittest.TestCase):
         raise AssertionError(f"no bbox in output:\n{out}")
 
 
+class BatchCliTest(unittest.TestCase):
+    """`batch` is in the README's first code block and had one test, for a typo.
+
+    Everything below is a promise a script author relies on: the numbering, the
+    filename sanitiser, that one unwritable item does not take the run down with
+    it, and that the exit code notices when something did not build.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="textplate-batch-")
+        cls.names = os.path.join(cls.tmp, "names.txt")
+        with open(cls.names, "w", encoding="utf-8") as fh:
+            fh.write("Ana\nBen\nChloe Smith\n")
+        cls.out = os.path.join(cls.tmp, "out")
+        # Preview is 1.2 s of PNG per item and none of these promises are about
+        # the picture, so it is off for every run in this class.
+        cls.run1 = run("batch", cls.names, "-o", cls.out, "--no-preview")
+        assert cls.run1.returncode == 0, cls.run1.stdout + cls.run1.stderr
+
+    def test_every_line_becomes_a_numbered_design(self):
+        built = sorted(f for f in os.listdir(self.out) if f.endswith(".3mf"))
+        self.assertEqual(built, ["01_Ana.3mf", "02_Ben.3mf", "03_Chloe_Smith.3mf"])
+
+    def test_the_sanitiser_is_what_names_the_file(self):
+        # A space is not a filename, and the index keeps the order of the input
+        # so a run can be diffed against the list it came from.
+        self.assertIn("03_Chloe_Smith.json", os.listdir(self.out))
+        self.assertIn("03_Chloe_Smith.3mf", os.listdir(self.out))
+
+    def test_the_summary_counts_what_happened(self):
+        self.assertIn("3 ok, 0 failed", self.run1.stdout)
+        self.assertIn(self.out, self.run1.stdout)
+
+    def test_max_items_truncates_the_list(self):
+        out = os.path.join(self.tmp, "short")
+        res = run("batch", self.names, "-o", out, "--no-preview", "--max-items", "2")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(len([f for f in os.listdir(out) if f.endswith(".3mf")]), 2)
+        self.assertIn("2 ok", res.stdout)
+
+    def test_an_item_that_cannot_build_is_reported_and_the_exit_code_notices(self):
+        # `--ring-style banana` fails validation inside the per-item loop, so
+        # every line reports its own error and none of them raises out.
+        res = run("batch", self.names, "-o", os.path.join(self.tmp, "bad"),
+                  "--no-preview", "--ring-style", "banana")
+        self.assertEqual(res.returncode, 1)
+        self.assertNotIn("Traceback", res.stdout + res.stderr)
+        self.assertEqual(res.stdout.count("❌"), 3)
+        self.assertIn("0 ok, 3 failed", res.stdout)
+
+    def test_a_config_seeds_every_item(self):
+        cfg = os.path.join(self.tmp, "base.json")
+        with open(cfg, "w", encoding="utf-8") as fh:
+            json.dump({"base_color": "#1B4EA0", "text": "ignored", "preview": False}, fh)
+        out = os.path.join(self.tmp, "seeded")
+        res = run("batch", self.names, "-o", out, "--config", cfg)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        for name in ("01_Ana.json", "02_Ben.json", "03_Chloe_Smith.json"):
+            with open(os.path.join(out, name), encoding="utf-8") as fh:
+                payload = json.load(fh)
+            self.assertEqual(payload["base_color"], "#1B4EA0", name)
+            # The line wins over the config's own text, or every plate would be
+            # the same word.
+            self.assertNotEqual(payload["text"], "ignored", name)
+
+
+class ConfigBridgeCliTest(unittest.TestCase):
+    """`textplate config` is the documented way to move a design to the app."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="textplate-cfg-")
+        res = run("make", "--text", "Ana", "-o", cls.tmp, "--name", "k",
+                  "--no-preview", "--ring-style", "hole", "--icon", "heart")
+        assert res.returncode == 0, res.stderr
+        cls.cli_json = os.path.join(cls.tmp, "k.json")
+
+    def test_to_web_is_camel_case_and_says_so_on_stderr(self):
+        out = os.path.join(self.tmp, "design.json")
+        res = run("config", self.cli_json, "--to-web", "-o", out)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("wrote", res.stderr)
+        self.assertEqual(res.stdout, "")
+        with open(out, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        self.assertIn("sizeLine1", payload)
+        self.assertIn("ringStyle", payload)
+        self.assertNotIn("size_line1", payload)
+        self.assertEqual(payload["ringStyle"], "hole")
+
+    def test_the_round_trip_keeps_the_design(self):
+        web = os.path.join(self.tmp, "rt.json")
+        self.assertEqual(run("config", self.cli_json, "--to-web", "-o", web).returncode, 0)
+        back = run("config", web)
+        self.assertEqual(back.returncode, 0, back.stderr)
+        payload = json.loads(back.stdout)  # the whole stdout is the JSON
+        with open(self.cli_json, encoding="utf-8") as fh:
+            original = json.load(fh)
+        for key in ("text", "size_line1", "ring_style", "base_color"):
+            self.assertEqual(payload[key], original[key], key)
+
+    def test_a_config_that_is_not_json_is_one_line_and_a_failure(self):
+        bad = os.path.join(self.tmp, "bad.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        res = run("config", bad)
+        self.assertEqual(res.returncode, 1)
+        self.assertNotIn("Traceback", res.stderr)
+
+    def test_an_output_path_that_is_a_directory_is_one_line_and_a_failure(self):
+        # `-o` here is a file. `-o out/` is what the `make` examples use, so it
+        # gets pasted, and the answer used to be a traceback out of `open()`.
+        res = run("config", self.cli_json, "-o", self.tmp)
+        self.assertEqual(res.returncode, 1)
+        self.assertNotIn("Traceback", res.stderr)
+        self.assertIn("cannot write", res.stderr)
+
+
+class TextFileCliTest(unittest.TestCase):
+    def test_text_file_supplies_the_lines(self):
+        tmp = tempfile.mkdtemp(prefix="textplate-textfile-")
+        src = os.path.join(tmp, "lines.txt")
+        with open(src, "w", encoding="utf-8") as fh:
+            fh.write("Happy\nBirthday\n")
+        res = run("make", "--text-file", src, "-o", tmp, "--json", "--no-preview")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        info = json.loads(res.stdout)["info"]
+        self.assertEqual(info["lines"], 2)
+        self.assertIn("Happy", info["text"])
+        self.assertIn("Birthday", info["text"])
+
+
 if __name__ == "__main__":
     unittest.main()

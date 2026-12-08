@@ -268,8 +268,15 @@ def _config(path: str, to_web: bool = False, out: str | None = None) -> int:
         }
     text = json.dumps(payload, indent=2, ensure_ascii=False)
     if out:
-        with open(out, "w", encoding="utf-8") as f:
-            f.write(text + "\n")
+        try:
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+        except OSError as exc:
+            # `-o` here is a file, not a directory, and people paste `-o out/`
+            # from the `make` examples. A traceback for that is noise on top of
+            # an error the message already explains.
+            print(f"error: cannot write {out}: {exc.strerror}", file=sys.stderr)
+            return 1
         print(f"wrote {out}", file=sys.stderr)
         return 0
     print(text)
