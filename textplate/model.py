@@ -234,16 +234,18 @@ def _make_ear(cfg: Config, cx: float, cy: float):
         )
         hole = clean(hole, eps=0.01)
         ear = clean(hole.buffer(wall, join_style="mitre", quad_segs=96), eps=0.01)
-    elif cfg.ring_style == "tab":
+    elif cfg.ring_style in ("tab", "hole"):
         hole = Point(cx, cy).buffer(r_hole, quad_segs=96)
         ear = Point(cx, cy).buffer(r_out, quad_segs=96)
-    elif cfg.ring_style == "hole":
-        return None, Point(cx, cy).buffer(r_hole, quad_segs=96)
     else:
         raise ValueError("ring_style must be tab|slot|hole")
 
-    # connector stub so the tab always overlaps the plate
-    half = max(0.8, min(r_hole, wall))
+    # Connector stub so the tab always overlaps the plate. A "hole" lug is the
+    # same circle on a narrow neck instead of the tab's wide paddle, which is
+    # what web/core.js draws for the same style; it used to return no ear at
+    # all, which placed the hole outside the plate and produced a keychain with
+    # nowhere to put a ring.
+    half = 1.4 if cfg.ring_style == "hole" else max(0.8, min(r_hole, wall))
     if cfg.ring_side == "top":
         stub = box(cx - half, cy - r_out, cx + half, cy + r_out + 2.0)
     elif cfg.ring_side == "right":
@@ -415,22 +417,41 @@ def build(cfg: Config) -> Build:
         minx, miny, maxx, maxy = base.bounds
         cy = (miny + maxy) / 2
         n = max(1, int(cfg.magnet_count))
-        holes = [
+        wanted = [
             Point((minx + maxx) / 2 + (i - (n - 1) / 2) * cfg.magnet_spacing, cy).buffer(r, quad_segs=96)
             for i in range(n)
         ]
+        # A pocket has to be surrounded by material, or it is not a pocket: it
+        # opens through the edge of the plate and the shell comes out with
+        # unpaired edges where the drilled wall meets nothing. Refuse the ones
+        # that do not fit instead of meshing a second, broken answer for the
+        # same config. The spacing is the caller's business, so say which knob
+        # would help rather than silently moving their holes.
+        holes = [g for g in wanted if base.contains(g)]
+        for i, g in enumerate(wanted):
+            if base.contains(g):
+                continue
+            warn.append(
+                f"magnet pocket {i + 1} of {n} does not fit inside the plate — skipped "
+                f"(lower magnet_spacing or raise max_width)"
+            )
         depth = min(cfg.magnet_depth, h - 0.4)
         if depth < cfg.magnet_depth:
             warn.append(f"magnet_depth clamped to {depth:.2f} mm (plate too thin)")
+        if not holes:
+            warn.append(f"no magnet pocket fits: Ø{cfg.magnet_diameter:g} mm does not fit this plate")
         for p in parts:
-            if p.name != "base":
+            if p.name != "base" or not holes:
                 continue
             shape, z1 = p.shape, p.z1
             p.shape = clean(shape.difference(unary_union(holes)))
             p.mesher = lambda shape=shape, z1=z1, holes=holes, depth=depth: extrude_with_blind_holes(
                 shape, 0.0, z1, depth, holes
             )
-        warn.append(f"{n}× magnet pocket Ø{cfg.magnet_diameter:g} × {depth:.2f} mm (underside)")
+        if holes:
+            warn.append(
+                f"{len(holes)}× magnet pocket Ø{cfg.magnet_diameter:g} × {depth:.2f} mm (underside)"
+            )
 
     # ---- sanity checks --------------------------------------------------
     if mode == "raised" and 0 < cfg.raise_height < 0.4:

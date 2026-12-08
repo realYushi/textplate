@@ -258,11 +258,19 @@ def extrude(shape, z0: float, z1: float) -> Mesh:
 
 def extrude_with_blind_holes(shape, z0: float, z1: float, depth: float, holes=None) -> Mesh:
     """Solid of `shape` where `holes` (circles) are drilled from the BOTTOM up
-    to z0+depth. Used for press-fit magnet pockets."""
+    to z0+depth. Used for press-fit magnet pockets.
+
+    Each hole has to sit inside `shape`. One that crosses the edge would be
+    drilled with a wall where there is no material, leaving the shell open
+    along that edge (measured: 384 unpaired edges on a two-pocket plate), so
+    the ones that do not fit are dropped here. Callers that can tell the user
+    should check first and say so; this is the backstop, not the message.
+    """
     mesh = EMPTY_MESH
-    holes = list(holes) if holes else []
+    polys = list(iter_polygons(shape))
+    holes = [g for g in (holes or []) if any(poly.contains(g) for poly in polys)]
     hole_union = unary_union(holes) if holes else GeometryCollection()
-    for poly in iter_polygons(shape):
+    for poly in polys:
         mesh = mesh + _walls(poly, z0, z1)
         bottom = poly.difference(hole_union) if not hole_union.is_empty else poly
         mesh = mesh + _cap(bottom, z0, up=False)
