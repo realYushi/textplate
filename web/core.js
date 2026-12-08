@@ -1980,27 +1980,39 @@ export function hexRgb(hex) {
 /**
  * 3MF Core with Bambu/Orca's project metadata alongside it.
  *
- * One <object> per colour part, all meshes in the single .model part, no
- * extensions required, so any reader that follows the core spec opens it:
- * lib3mf (the Consortium's reference reader, the criterion Bambu Studio's
- * compatibility page uses), Microsoft 3D Viewer, Cura. The Production Extension
- * layout — meshes in 3D/Objects/object_1.model, components pointing at them via
- * p:path — is what Bambu Studio writes for itself, and a reader without that
- * extension drops the whole build ("Build item not found" is what lib3mf says).
+ * One `.model` part, no extensions required, so any reader that follows the core
+ * spec opens it: lib3mf (the Consortium's reference reader, the criterion Bambu
+ * Studio's compatibility page uses), Microsoft 3D Viewer, Cura.
  *
- * Bambu and Orca still get one filament per part: Metadata/model_settings.config
- * names the same object ids and Metadata/project_settings.config carries the
- * palette. Resources share a single id space, so the basematerials group takes 1
- * and parts start at 2 — objects numbered from 1 collide with the group id, and
- * lib3mf rejects the file with "Duplicate Resource ID".
+ * The shape is one object made of one component per colour part, both in the
+ * same file. That is Bambu's own structure — meshes on separate volumes of a
+ * single object — and it is load-bearing, not cosmetic: separate top-level
+ * objects that overlap by the 0.15 mm used to fuse the parts make the slicer
+ * stop with `gcode path conflicts found between text and base`. Volumes of one
+ * object are unioned before slicing, so the overlap is fine there. Bambu Studio
+ * itself splits those volumes into a second file and needs the Production
+ * Extension to do it; keeping them in the root model is the only difference, and
+ * it is what makes the file readable without the extension.
+ *
+ * Resources share a single id space, so basematerials takes id 1, the volumes
+ * start at 2, and the wrapper comes after them (3 parts -> ids 2,3,4, wrapper 5).
+ * Numbering objects from 1 collides with the material group and lib3mf rejects
+ * the file with "Duplicate Resource ID".
+ *
+ * Filaments: Metadata/model_settings.config lists one <part> per volume with its
+ * extruder, and Metadata/project_settings.config carries the palette. Each
+ * <part id> MUST equal the id of the volume object it describes — that is how
+ * Bambu Studio pairs a part with a volume. Parts numbered 1..n while the volumes
+ * were 2..n+1 made it slice to 80% and then fail the whole plate with
+ * `found slicing or export error for partplate 1` (return_code -100) and no
+ * other message. Measured with Bambu Studio 02.09.02.62 --slice on macOS: with
+ * parts 1..n the plate fails, with parts == volume ids the gcode uses both
+ * filaments (241.58 mm and 44.18 mm for a two-colour plate).
  *
  * The Application string is Bambu Studio's own because the slicer reads project
- * settings only from files it believes it wrote. Title and Description say what
- * this actually is.
- *
- * No `printable="1"` on the items: that attribute is Bambu's, not the core
- * spec's, and lib3mf warns once per item about it ("Invalid Attribute in
- * namespace."). Printability defaults to true, so Bambu loses nothing.
+ * settings only from files it believes it wrote; Title and Description say what
+ * this actually is. No `printable="1"` on the item: that attribute is Bambu's,
+ * not the spec's, and lib3mf warns once per item about it.
  */
 export function to3MF(parts, title = "textplate") {
   // One filament per DISTINCT colour; parts of the same colour share a slot.
@@ -2012,13 +2024,15 @@ export function to3MF(parts, title = "textplate") {
     return i + 1;
   });
 
+  const FIRST = 2;                      // 1 is the basematerials group
+  const WRAP = FIRST + parts.length;    // the object the build item places
+
   // Keep placement and the project profile on the same A1 mini bed.
   const bedSize = 180;
   let minX = Infinity, maxX = -Infinity;
   let minY = Infinity, maxY = -Infinity;
 
-  const FIRST = 2; // 1 is the basematerials group
-  const objects = parts.map((p, i) => {
+  const volumes = parts.map((p, i) => {
     const verts = p.mesh.verts.map(([x, y, z]) => {
       minX = Math.min(minX, x);
       maxX = Math.max(maxX, x);
@@ -2035,6 +2049,9 @@ export function to3MF(parts, title = "textplate") {
   });
   const mats = parts.map((p) =>
     `  <base name="${escapeXml(p.name)}" displaycolor="${rgbToHex8(p.color)}"/>`);
+  const components = parts.map((_, i) =>
+    `    <component objectid="${FIRST + i}"/>`);
+
   const placement = minX === Infinity
     ? "0 0 0"
     : `${f3((bedSize - minX - maxX) / 2)} ${f3((bedSize - minY - maxY) / 2)} 0`;
@@ -2050,39 +2067,49 @@ export function to3MF(parts, title = "textplate") {
   <basematerials id="1">
 ${mats.join("\n")}
   </basematerials>
-${objects.join("\n")}
+${volumes.join("\n")}
+  <object id="${WRAP}" type="model" name="${escapeXml(title)}">
+   <components>
+${components.join("\n")}
+   </components>
+  </object>
  </resources>
  <build>
-${parts.map((_, i) =>
-    `  <item objectid="${FIRST + i}" transform="${transform}"/>`).join("\n")}
+  <item objectid="${WRAP}" transform="${transform}"/>
  </build>
 </model>
 `;
 
-  /* ---- Metadata/model_settings.config: part -> extruder ----------------- */
-  const objectEntries = parts.map((p, i) => {
-    const id = FIRST + i;
-    return `  <object id="${id}">\n`
-      + `   <metadata key="name" value="${escapeXml(p.name)}"/>\n`
-      + `   <metadata key="extruder" value="${slot[i]}"/>\n`
-      + `   <metadata face_count="${p.mesh.tris.length}" edges_fixed="0" degenerate_facets="0"`
-      + ` facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n`
-      + `  </object>`;
-  });
+  /* ---- Metadata/model_settings.config: volume -> extruder ---------------- */
+  const partEntries = parts.map((p, i) =>
+    `    <part id="${FIRST + i}" subtype="normal_part">\n`
+    + `      <metadata key="name" value="${escapeXml(p.name)}"/>\n`
+    + `      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n`
+    + `      <metadata key="extruder" value="${slot[i]}"/>\n`
+    + `      <metadata key="source_object_id" value="${i}"/>\n`
+    + `      <metadata key="source_volume_id" value="0"/>\n`
+    + `      <mesh_stat face_count="${p.mesh.tris.length}" edges_fixed="0" degenerate_facets="0"`
+    + ` facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n`
+    + `    </part>`).join("\n");
+  const faceTotal = parts.reduce((a, p) => a + p.mesh.tris.length, 0);
   const modelSettings = `<?xml version="1.0" encoding="UTF-8"?>
 <config>
-${objectEntries.join("\n")}
+  <object id="${WRAP}">
+    <metadata key="name" value="${escapeXml(title)}"/>
+    <metadata key="extruder" value="${slot[0]}"/>
+    <metadata face_count="${faceTotal}" edges_fixed="0" degenerate_facets="0" facets_removed="0" facets_reversed="0" backwards_edges="0"/>
+${partEntries}
+  </object>
   <plate>
     <metadata key="plater_id" value="1"/>
     <metadata key="plater_name" value=""/>
     <metadata key="locked" value="false"/>
     <metadata key="filament_map_mode" value="Auto For Flush"/>
-${parts.map((_, i) =>
-    `    <model_instance>\n`
-    + `      <metadata key="object_id" value="${FIRST + i}"/>\n`
-    + `      <metadata key="instance_id" value="0"/>\n`
-    + `      <metadata key="identify_id" value="${i + 1}"/>\n`
-    + `    </model_instance>`).join("\n")}
+    <model_instance>
+      <metadata key="object_id" value="${WRAP}"/>
+      <metadata key="instance_id" value="0"/>
+      <metadata key="identify_id" value="1"/>
+    </model_instance>
   </plate>
 </config>
 `;

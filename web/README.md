@@ -269,8 +269,20 @@ slightly higher ambient so the underside of the plate does not go flat.
 **Generate 3MF** exports a Bambu Studio and Orca Slicer project. The button is
 in the tool panel on narrow screens and in the top bar on wide screens.
 Open the file as a project to load the saved colours and filament assignments.
-The project contains one object per colour part, centered on the A1 mini plate.
-Parts overlap by 0.15 mm on purpose.
+The project is one object holding one volume per colour part, centered on the
+A1 mini plate. Parts overlap by 0.15 mm on purpose, and the slicer unions
+volumes of a single object before it slices, so the overlap disappears.
+
+Volumes rather than separate objects is Bambu's own layout, and it is
+load-bearing: separate top-level objects that overlap stop the slicer with
+`gcode path conflicts found between text and base`. The other half of the
+contract is that each volume's `Metadata/model_settings.config` part id equals
+the id of the object that carries its mesh — Bambu Studio pairs them that way.
+Get it wrong and the plate slices to 80% and then fails whole with
+`found slicing or export error for partplate 1`, with no other message.
+
+One `.model` part, no extension required — so a reader that follows only the
+core spec opens it too (lib3mf, Microsoft 3D Viewer, Cura).
 
 The file is 3MF Core with Bambu's project metadata beside it — one `.model` part,
 no extension required — so a reader that follows only the core spec opens it too
@@ -283,7 +295,7 @@ them.
 
 | Button | File | Notes |
 | --- | --- | --- |
-| 3MF | `*.3mf` | one object per colour part, one model part, with a saved filament palette (Bambu/Orca, and any core-spec reader) |
+| 3MF | `*.3mf` | one object with one volume per colour part, one model part, with a saved filament palette (Bambu/Orca, and any core-spec reader) |
 | STL | `*.stl` | all parts merged, binary STL, millimetres |
 | OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
 | Save config | `*.json` | the whole design, in the spelling `textplate make --config` reads |

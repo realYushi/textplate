@@ -539,7 +539,8 @@ for (const [name, cfg] of Object.entries(cases)) {
   const main = dec.decode(zip["3D/3dmodel.model"]);
   const settings = JSON.parse(dec.decode(zip["Metadata/project_settings.config"]));
   const ms = dec.decode(zip["Metadata/model_settings.config"]);
-  const extruders = [...ms.matchAll(/<metadata key="extruder" value="(\d+)"\/>/g)].map((m) => +m[1]);
+  const partBlocks = [...ms.matchAll(/<part id="\d+"[\s\S]*?<\/part>/g)].map((m) => m[0]);
+  const extruders = partBlocks.map((b) => +(b.match(/key="extruder" value="(\d+)"/) || [])[1]);
   const palette = settings.filament_colour;
   const problems = [];
 
@@ -562,6 +563,8 @@ for (const [name, cfg] of Object.entries(cases)) {
 
   // Core spec, the part that decides whether lib3mf opens the file at all:
   // one model part, resources sharing one id space, every reference resolving.
+  // The shape is a wrapper object holding one component per colour part, which
+  // is how Bambu Studio itself stores a multi-colour object.
   const modelParts = names.filter((n) => n.endsWith(".model"));
   if (modelParts.join() !== "3D/3dmodel.model") {
     problems.push(`expected one model part, got ${modelParts.join()}`);
@@ -569,12 +572,27 @@ for (const [name, cfg] of Object.entries(cases)) {
   const ids = [...main.matchAll(/<(?:object|basematerials) id="(\d+)"/g)].map((m) => m[1]);
   if (ids.length !== new Set(ids).size) problems.push(`duplicate resource ids: ${ids}`);
   const objectIds = [...main.matchAll(/<object id="(\d+)"/g)].map((m) => m[1]);
+  const volumes = [...main.matchAll(/<object id="(\d+)"[^>]*pid="\d+"/g)].map((m) => m[1]);
+  const wrapper = objectIds.filter((id) => !volumes.includes(id));
   const items = [...main.matchAll(/<item objectid="(\d+)"/g)].map((m) => m[1]);
-  if (items.join() !== objectIds.join()) problems.push(`build items ${items} vs objects ${objectIds}`);
-  if (items.length !== parts.length) problems.push(`${items.length} build items for ${parts.length} parts`);
+  if (volumes.length !== parts.length) problems.push(`${volumes.length} volumes for ${parts.length} parts`);
+  if (wrapper.join() !== items.join() || items.length !== 1) {
+    problems.push(`build item ${items} is not the single wrapper of objects ${objectIds}`);
+  }
+  const components = [...main.matchAll(/<component objectid="(\d+)"/g)].map((m) => m[1]);
+  if (components.join() !== volumes.join()) {
+    problems.push(`components ${components} vs volumes ${volumes}`);
+  }
   const settingIds = [...ms.matchAll(/<object id="(\d+)"/g)].map((m) => m[1]);
-  if (settingIds.join() !== objectIds.join()) {
-    problems.push(`model_settings ids ${settingIds} vs objects ${objectIds}`);
+  if (settingIds.join() !== wrapper.join()) {
+    problems.push(`model_settings ids ${settingIds} vs wrapper ${wrapper}`);
+  }
+  // Bambu Studio pairs a <part> with a volume by matching ids. Numbering parts
+  // 1..n while the volumes are 2..n+1 fails the whole plate at 80% with
+  // `found slicing or export error` and no other message.
+  const partIds = [...ms.matchAll(/<part id="(\d+)"/g)].map((m) => m[1]);
+  if (partIds.join() !== volumes.join()) {
+    problems.push(`part ids ${partIds} vs volume ids ${volumes}`);
   }
   // No Bambu-only attributes on core elements: lib3mf warns once per item about
   // `printable` and a core-only reader has no reason to tolerate it.
@@ -584,14 +602,16 @@ for (const [name, cfg] of Object.entries(cases)) {
       .filter((a) => !a.startsWith("xmlns") && !(tag === "item" ? ["objectid", "transform", "partnumber"] : ["unit", "xml:lang", "xmlns", "requiredextensions", "name", "displaycolor", "pid", "pindex", "type", "id"]).includes(a));
     if (attrs.length) problems.push(`<${tag}> carries non-core attributes: ${attrs.join(", ")}`);
   }
-  const triangleCounts = [...main.matchAll(/<object id="(\d+)"[^>]*>([\s\S]*?)<\/object>/g)]
-    .map((m) => (m[2].match(/<triangle /g) || []).length);
+  const triangleCounts = volumes.map((id) => {
+    const body = main.match(new RegExp(`<object id="${id}"[^>]*>([\\s\\S]*?)</object>`))[1];
+    return (body.match(/<triangle /g) || []).length;
+  });
   if (triangleCounts.join() !== parts.map((p) => p.mesh.tris.length).join()) {
     problems.push(`triangle counts ${triangleCounts} vs ${parts.map((p) => p.mesh.tris.length)}`);
   }
 
   const placements = [...main.matchAll(/<item objectid="\d+" transform="([^"]+)"/g)].map((m) => m[1]);
-  if (placements.length !== parts.length) problems.push(`${placements.length} placements for ${parts.length} parts`);
+  if (placements.length !== 1) problems.push(`${placements.length} placements, expected one on the wrapper`);
   const transform = main.match(/<item [^>]*transform="([^"]+)"/)?.[1].split(" ").map(Number);
   const vertices = parts.flatMap((p) => p.mesh.verts);
   for (const axis of [0, 1]) {
@@ -605,7 +625,7 @@ for (const [name, cfg] of Object.entries(cases)) {
     console.log("FAIL  3mf package        " + problems.join("; "));
   } else {
     console.log(`PASS  3mf package        ${palette.length} filament(s): ${palette.join(" ")}, `
-      + `${parts.length} objects in one core model part`);
+      + `${parts.length} volumes of one wrapper, part ids match volume ids`);
   }
 }
 
