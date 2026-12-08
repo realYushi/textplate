@@ -115,6 +115,35 @@ class FontLookupTest(unittest.TestCase):
         self.assertIn(text.SHIPPED_FALLBACKS[0], note)
         self.assertIn("--font", note)
 
+    def test_a_file_name_is_a_face_name_with_an_extension(self):
+        # The README documents `--font Impact.ttf`, and the index holds stems, so
+        # this missed and quietly substituted Arial Black for the face named.
+        text.FONT_DIRS = [text.PKG_FONTS]
+        text.all_font_files.cache_clear()
+        text._resolve.cache_clear()
+        path = os.path.join(text.PKG_FONTS, "AlfaSlabOne.ttf")
+        self.assertEqual(text.resolve_font("AlfaSlabOne.ttf"), path)
+        self.assertIsNone(text.resolve_font_note("AlfaSlabOne.ttf"))
+        for spelling in ("AlfaSlabOne.TTF", "alfa slab one.otf"):
+            self.assertEqual(text.resolve_font(spelling), path, spelling)
+
+    def test_a_path_that_is_not_there_stops_instead_of_substituting(self):
+        # A caller who writes a path means that file. This used to fall through
+        # to a name search, miss, and render in Arial Black with a note that
+        # told them to pass a path — which they had.
+        missing = os.path.join(self.dir, "nope", "missing.ttf")
+        with self.assertRaises(FileNotFoundError) as caught:
+            text.resolve_font(missing)
+        self.assertIn(missing, str(caught.exception))
+        self.assertIn("textplate fonts", str(caught.exception))
+
+    def test_a_bare_file_name_is_still_a_name(self):
+        # `Impact.ttf` exists on some machines and not others; either way the
+        # argument has no separator, so the index decides and a miss is
+        # announced rather than fatal.
+        self.assertIsNotNone(text.resolve_font("NotARealFace.ttf"))
+        self.assertIn("NotARealFace.ttf", text.resolve_font_note("NotARealFace.ttf"))
+
     def test_a_note_is_a_warning_on_the_build(self):
         from textplate.model import Config, build
 

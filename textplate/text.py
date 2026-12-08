@@ -100,9 +100,26 @@ def _resolve(name: str | None) -> tuple[str, str | None]:
     files = all_font_files()
     if name and os.path.isfile(name):
         return name, None
+    if name and _is_path(name):
+        # A caller who names a path means that file. Falling through to the
+        # index turns `/nope/missing.ttf` into a name search that misses and
+        # then substitutes Arial Black, so the one thing they were explicit
+        # about is the one thing ignored.
+        raise FileNotFoundError(
+            f"No font at {name}. Pass a path that exists, or a family name that "
+            "`textplate fonts` lists."
+        )
     if name:
         knob = ALIASES.get(name.strip().lower(), name.strip())
+        # A bare `Impact.ttf` is a face name with an extension on it — people
+        # copy the filename off a font site, and the README documents it. The
+        # index holds stems, so the extension has to come off or the lookup
+        # misses and the build substitutes Arial Black without saying so.
         stem = knob.lower()
+        for ext in (".ttf", ".otf", ".ttc"):
+            if stem.endswith(ext):
+                stem = stem[: -len(ext)]
+                break
         for key in (stem, f"{stem} bold", f"{stem} black"):
             if key in files:
                 return files[key], None
@@ -137,6 +154,16 @@ def _resolve(name: str | None) -> tuple[str, str | None]:
     raise FileNotFoundError(
         "No usable font found. Drop a .ttf/.otf into textplate/fonts/, or pass an absolute path."
     )
+
+
+def _is_path(name: str) -> bool:
+    """True when the argument can only mean a file, not a face name.
+
+    A bare `Impact.ttf` is how people copy a filename off a font site, and it is
+    documented to resolve through the index, so only a separator makes it a
+    path.
+    """
+    return os.sep in name or (os.altsep is not None and os.altsep in name)
 
 
 def _flat(name: str) -> str:
