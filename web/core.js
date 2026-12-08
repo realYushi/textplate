@@ -1616,6 +1616,15 @@ function makeEar(c, cx, cy, rOut, dir) {
  */
 function minFeature(polys) {
   // Fast path: survives the threshold erosion -> nothing to warn about.
+  //
+  // Returning the threshold itself (0.45) rather than the true thinness (1.18
+  // mm for AlfaSlabOne at 4 mm) is deliberate and visible only here: callers
+  // use the number for one `<` comparison against THIN_STROKE_MM and nothing
+  // displays it, so the answer is the same and the six erosion rounds stay off
+  // the drag path. `min_feature` in textplate/model.py searches for the real
+  // value instead, because that number goes into the CLI's warning text. Do not
+  // "fix" this into a match without moving that cost somewhere it can be
+  // afforded.
   if (offset(polys, -THIN_STROKE_MM / 2).length) return THIN_STROKE_MM;
   let lo = 0.0, hi = THIN_STROKE_MM / 2;
   for (let i = 0; i < 6; i++) {

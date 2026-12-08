@@ -218,9 +218,12 @@ promises end to end:
 ## Fonts
 
 Any TTF/OTF/TTC on the system works — `textplate fonts` lists them, `--font` accepts
-a family name (`Futura`), a file name (`Impact.ttf`) or an absolute path. Bold,
-heavy faces (Arial Black, Impact, Futura Bold, DIN Alternate Bold) print best;
-hairline fonts get a warning when their strokes fall under ~0.4 mm.
+a family name (`Futura`), a file name (`Impact.ttf`) or an absolute path. When a
+name does not match anything installed, the build says which face it used
+instead, so a design never comes out in a font you did not ask for without a
+line telling you. Bold, heavy faces (Arial Black, Impact, Futura Bold, DIN
+Alternate Bold) print best; hairline fonts get a warning when their strokes fall
+under ~0.4 mm.
 
 MakerWorld's DynaPuff is a Google Font: download the TTF and pass
 `--font ~/Downloads/DynaPuff.ttf`.

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -79,30 +80,72 @@ def list_fonts() -> list[str]:
 
 
 @lru_cache(maxsize=256)
-def resolve_font(name: str | None) -> str:
+def _resolve(name: str | None) -> tuple[str, str | None]:
+    """(path, note) for a font name. The note is set only when a face other than
+    the one asked for comes back.
+
+    Every branch below can substitute, and none of them used to say so: asking
+    for `"Oswald ExtraBold"` on a Mac printed `text: Hi [Arial Black.ttf]` and
+    nothing else, because the fallback list ends at `next(iter(files.values()))`
+    — whichever face sorts first. That is the one thing a caller cannot see for
+    themselves, so it is the one thing this has to report.
+    """
     files = all_font_files()
     if name and os.path.isfile(name):
-        return name
+        return name, None
     if name:
         knob = ALIASES.get(name.strip().lower(), name.strip())
         stem = knob.lower()
         for key in (stem, f"{stem} bold", f"{stem} black"):
             if key in files:
-                return files[key]
+                return files[key], None
         for key in files:
             if key.startswith(stem):
-                return files[key]
+                return files[key], None
         for key in files:
             if stem in key:
-                return files[key]
+                return files[key], None
+        # People type "DejaVu Sans Bold"; the file is DejaVuSans-Bold.ttf. The
+        # separator is not part of the name, so compare without one before
+        # declaring the font missing — otherwise a face that IS installed gets
+        # reported as absent, which is the one wrong answer worse than silence.
+        flat = _flat(stem)
+        for key in files:
+            if _flat(key) == flat:
+                return files[key], None
+        for key in files:
+            flat_key = _flat(key)
+            if flat_key.startswith(flat) or flat in flat_key:
+                return files[key], None
     for cand in ("arial black", "arial bold", "helvetica", "arial"):
         if cand in files:
-            return files[cand]
+            return files[cand], _fallback_note(name, files[cand])
     if files:
-        return next(iter(files.values()))
+        path = next(iter(files.values()))
+        return path, _fallback_note(name, path)
     raise FileNotFoundError(
         "No usable font found. Drop a .ttf/.otf into textplate/fonts/, or pass an absolute path."
     )
+
+
+def _flat(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def _fallback_note(asked: str | None, path: str) -> str:
+    got = os.path.splitext(os.path.basename(path))[0]
+    if asked:
+        return f'font "{asked}" not found — using {got} (pass --font <path> to choose)'
+    return f"default font not found — using {got} (pass --font <path> to choose)"
+
+
+def resolve_font(name: str | None) -> str:
+    return _resolve(name)[0]
+
+
+def resolve_font_note(name: str | None) -> str | None:
+    """What was substituted, or None when the caller got what they asked for."""
+    return _resolve(name)[1]
 
 
 @lru_cache(maxsize=32)

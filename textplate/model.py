@@ -22,7 +22,7 @@ from .geom import (
     iter_polygons,
     translate,
 )
-from .text import shape_text
+from .text import resolve_font_note, shape_text
 
 OV = 0.15  # parts interpenetrate by this much so slicers union them cleanly
 
@@ -272,8 +272,13 @@ def build(cfg: Config) -> Build:
         line_gap=cfg.line_gap * cfg.size_line1 / 10.0,
         curve_deg=cfg.curve_deg,
     )
+    # A substituted face changes every glyph, so it is a warning and not a
+    # footnote: the summary line already shows the filename, but it is rendered
+    # next to a tick and reads like the thing that was asked for.
+    font_note = resolve_font_note(cfg.font)
+    if font_note:
+        warn.append(font_note)
     text_geom = shapely.union_all(shaped.lines)
-
     mode = cfg.mode
     if mode not in ("raised", "engraved"):
         raise ValueError(f"unknown mode {mode!r} (raised|engraved)")
