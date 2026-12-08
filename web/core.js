@@ -1346,16 +1346,36 @@ function buildOnce(cfg, font, opts = {}) {
     const b = bounds(base);
     const cy = (b.y0 + b.y1) / 2;
     const n = Math.max(1, Math.round(c.magnetCount));
-    const holes = [];
+    const wanted = [];
     for (let i = 0; i < n; i++) {
-      holes.push(circleRing((b.x0 + b.x1) / 2 + (i - (n - 1) / 2) * c.magnetSpacing, cy, r, 96));
+      wanted.push(circleRing((b.x0 + b.x1) / 2 + (i - (n - 1) / 2) * c.magnetSpacing, cy, r, 96));
+    }
+    // A pocket has to be surrounded by material, or it is not a pocket: the
+    // drilled wall would meet nothing and the plate would come out with a bite
+    // out of its edge instead of a recess. Refuse the ones that do not fit
+    // rather than cutting a notch nobody asked for. Same rule and same wording
+    // as `build()` in textplate/model.py, because a saved config means one
+    // thing and both ends have to honour it.
+    const holes = wanted.filter((h) => boolOp([[h]], base, "diff").length === 0);
+    // One line for the count, not one per pocket: the row is symmetric, so
+    // naming the index of each refusal says nothing the number does not.
+    const refused = wanted.length - holes.length;
+    if (refused && holes.length) {
+      warn.push(
+        `${refused} of ${n} magnet pockets do not fit inside the plate — skipped ` +
+        `(lower magnet_spacing or raise max_width)`,
+      );
+    }
+    if (!holes.length) {
+      warn.push(`no magnet pocket fits: Ø${c.magnetDiameter} mm does not fit this plate ` +
+        `(lower magnet_spacing or raise max_width)`);
     }
     const depth = Math.min(c.magnetDepth, h - 0.4);
     if (depth < c.magnetDepth) warn.push(`magnet_depth clamped to ${depth.toFixed(2)} mm (plate too thin)`);
     // Drill the pockets by splitting the plate at the pocket floor: the lower
     // slab gets real holes (watertight, no blind-pocket special cases) and the
     // upper slab bridges over them.
-    const plateParts = parts.filter((p) => SHELLS.has(p.name));
+    const plateParts = holes.length ? parts.filter((p) => SHELLS.has(p.name)) : [];
     const rebuilt = [];
     for (const p of plateParts) {
       const zTop = Math.min(p.z1, depth);
@@ -1371,8 +1391,8 @@ function buildOnce(cfg, font, opts = {}) {
         rebuilt[rebuilt.length - 1].z1 = p.z1;
       }
     }
-    parts.splice(0, parts.length, ...rebuilt, ...parts.filter((p) => !SHELLS.has(p.name)));
-    notes.push(`${n}× magnet pocket Ø${c.magnetDiameter} × ${depth.toFixed(2)} mm (underside)`);
+    if (plateParts.length) parts.splice(0, parts.length, ...rebuilt, ...parts.filter((p) => !SHELLS.has(p.name)));
+    if (holes.length) notes.push(`${holes.length}× magnet pocket Ø${c.magnetDiameter} × ${depth.toFixed(2)} mm (underside)`);
   }
 
   // Final hygiene pass: every part must extrude to a watertight shell, with no

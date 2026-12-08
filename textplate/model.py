@@ -428,18 +428,24 @@ def build(cfg: Config) -> Build:
         # same config. The spacing is the caller's business, so say which knob
         # would help rather than silently moving their holes.
         holes = [g for g in wanted if base.contains(g)]
-        for i, g in enumerate(wanted):
-            if base.contains(g):
-                continue
+        # One line for the count, not one per pocket: four refusals used to read
+        # as the same sentence four times, and the number is the actionable part
+        # (the row is symmetric, so which one fell off is the same question as
+        # which end of the plate is short).
+        refused = len(wanted) - len(holes)
+        if refused and holes:
             warn.append(
-                f"magnet pocket {i + 1} of {n} does not fit inside the plate — skipped "
+                f"{refused} of {n} magnet pockets do not fit inside the plate — skipped "
                 f"(lower magnet_spacing or raise max_width)"
             )
         depth = min(cfg.magnet_depth, h - 0.4)
         if depth < cfg.magnet_depth:
             warn.append(f"magnet_depth clamped to {depth:.2f} mm (plate too thin)")
         if not holes:
-            warn.append(f"no magnet pocket fits: Ø{cfg.magnet_diameter:g} mm does not fit this plate")
+            warn.append(
+                f"no magnet pocket fits: Ø{cfg.magnet_diameter:g} mm does not fit this plate "
+                f"(lower magnet_spacing or raise max_width)"
+            )
         for p in parts:
             if p.name != "base" or not holes:
                 continue

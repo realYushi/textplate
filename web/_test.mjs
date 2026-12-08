@@ -81,6 +81,10 @@ const cases = {
   "engraved no inlay": { mode: "engraved", inlay: false },
   "engraved+inlay": { mode: "engraved", inlay: true },
   "magnet": { magnet: true, magnetCount: 2 },
+  // Two Ø6 pockets 14 mm apart do not fit a 21 mm plate: the outer one leaves
+  // the outline. The app used to cut a bite out of the plate edge and the CLI
+  // used to write an open shell; both refuse it now and say so.
+  "magnet too wide": { text: "Hi", magnet: true, magnetCount: 2, magnetSpacing: 14 },
   "magnet 4": { magnet: true, magnetCount: 4, magnetSpacing: 8, magnetDiameter: 4 },
   "engraved+magnet": { mode: "engraved", magnet: true, magnetCount: 3, magnetSpacing: 12 },
   "ring slot": { ringStyle: "slot" },
@@ -106,6 +110,15 @@ const cases = {
 };
 
 let failures = 0;
+
+/**
+ * Warnings a case must produce. The audit below proves the mesh is closed; this
+ * proves the refusal was announced. The two are not the same test: the old
+ * notch-cutting plate was watertight too, so deleting the containment filter
+ * would leave every edge paired and the user with a plate that has a bite taken
+ * out of it and no message.
+ */
+const expectWarn = { "magnet too wide": "do not fit inside the plate" };
 for (const [name, cfg] of Object.entries(cases)) {
   const t0 = performance.now();
   try {
@@ -114,9 +127,24 @@ for (const [name, cfg] of Object.entries(cases)) {
     const audits = parts.map(audit);
     // A max_width is advertised as an upper bound, so it gets asserted as one.
     const tooWide = cfg.maxWidth > 0 && model.info.plateW > cfg.maxWidth + 0.05;
-    const ok = audits.every((a) => a.unpaired === 0 && a.reversed === 0 && a.volume > 0) && !tooWide;
+    // A refused magnet pocket has to be counted honestly: the note must not
+    // claim to have drilled a pocket that was skipped, in either direction.
+    const none = model.warnings.find((w) => w.includes("no magnet pocket fits"));
+    const some = model.warnings.find(
+      (w) => w.includes("magnet pockets do not fit inside the plate"));
+    const note = model.notes.find((n) => n.includes("magnet pocket")) || "";
+    const claims = Number((note.match(/^(\d+)/) || [0])[0]);
+    const wanted = Math.max(1, Math.round(cfg.magnetCount || 1));
+    const refused = none ? wanted : Number((String(some).match(/^(\d+)/) || [0])[1] || 0);
+    const miscounted = !!cfg.magnet && claims + refused !== wanted;
+    const want = expectWarn[name];
+    const quiet = !!want && !model.warnings.some((w) => w.includes(want));
+    const ok = audits.every((a) => a.unpaired === 0 && a.reversed === 0 && a.volume > 0)
+      && !tooWide && !miscounted && !quiet;
     if (!ok) failures++;
     if (tooWide) console.log(`      ! plate is ${model.info.plateW} mm, max_width was ${cfg.maxWidth} mm`);
+    if (miscounted) console.log(`      ! note says ${claims} pocket(s), ${refused} refused of ${wanted}`);
+    if (quiet) console.log(`      ! no warning matching "${want}": got ${JSON.stringify(model.warnings)}`);
     const tris = parts.reduce((a, m) => a + m.tris.length, 0);
     console.log(
       `${ok ? "PASS" : "FAIL"}  ${name.padEnd(17)}`

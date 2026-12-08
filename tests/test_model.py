@@ -137,13 +137,30 @@ class MagnetTest(unittest.TestCase):
         base = part(built, "base")
         ok, info = check_watertight(base.mesh())
         self.assertTrue(ok, info)
+        # The wording matters: `any("magnet" in w)` passed while the only line
+        # was the note claiming the pocket was cut.
         self.assertTrue(
-            any("magnet" in w for w in built.warnings),
+            any("do not fit inside the plate" in w for w in built.warnings),
             f"a dropped pocket said nothing: {built.warnings}",
+        )
+        self.assertFalse(
+            any(w.startswith("2× magnet pocket") for w in built.warnings),
+            f"the note counts a pocket that was skipped: {built.warnings}",
         )
         # Whatever survived is a real recess, not a flat plate with a note.
         levels = z_levels(base)
         self.assertEqual(levels, [0.0, 2.0, 3.0], "the pocket that fits was dropped too")
+
+    def test_a_plate_too_small_for_any_pocket_gets_a_plain_plate(self):
+        # Nothing fits at Ø12 on a 21 mm plate: no pocket, no notch, no note.
+        built = build(make(magnet=True, magnet_count=2, magnet_diameter=12.0))
+        base = part(built, "base")
+        self.assertEqual(z_levels(base), [0.0, 3.0], "a pocket was cut where none fits")
+        self.assertTrue(
+            any("no magnet pocket fits" in w for w in built.warnings),
+            f"a silent empty plate: {built.warnings}",
+        )
+        self.assertFalse(any("×" in w and "magnet pocket" in w for w in built.warnings))
 
     def test_a_pocket_deeper_than_the_plate_keeps_a_floor(self):
         built = build(make(magnet=True, magnet_depth=2.9, base_height=3.0))
