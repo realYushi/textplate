@@ -209,6 +209,32 @@ class WriterTest(unittest.TestCase):
         ]
         self.assertEqual(extruders, ["1", "2"])
 
+    def test_3mf_resource_ids_are_unique(self):
+        # Resources share one id space, so an object numbered 1 collides with
+        # `<basematerials id="1">`. lib3mf refuses such a file outright
+        # ("Duplicate Resource ID") and it is the reference reader, so a
+        # reader that follows the spec will drop the file.
+        a = extrude(box(0, 0, 4, 4), 0.0, 1.0)
+        b = extrude(box(0, 4, 4, 8), 0.0, 1.0)
+        path = self.path("ids.3mf")
+        write_3mf(path, [("base", a, "#112233"), ("text", b, "#EEDDCC")])
+        with zipfile.ZipFile(path) as z:
+            model = ET.fromstring(z.read("3D/3dmodel.model"))
+            settings = ET.fromstring(z.read("Metadata/model_settings.config"))
+        ns = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
+        resource_ids = [
+            el.get("id") for el in model.iter() if el.get("id") is not None
+        ]
+        self.assertEqual(len(resource_ids), len(set(resource_ids)), resource_ids)
+        # Every build item and every model_settings entry names an object that
+        # exists, so nothing dangles.
+        object_ids = {el.get("id") for el in model.findall(".//m:object", ns)}
+        items = {el.get("objectid") for el in model.findall(".//m:item", ns)}
+        self.assertEqual(items, object_ids)
+        self.assertEqual(
+            {el.get("id") for el in settings.findall("object")}, object_ids
+        )
+
 
 class WeldTest(unittest.TestCase):
     """The weld merges the same point, not two points that are close.

@@ -173,7 +173,9 @@ paddle with a round hole, `slot` a rectangular window (fits flat split rings),
 | `<name>.json` | the config that produced it |
 
 The 3MF stores one `<object>` per colour part with a mesh you can re-use; import
-it into Bambu Studio, accept the multi-object prompt, and pick filaments.
+it into Bambu Studio, accept the multi-object prompt, and pick filaments. It is a
+3MF Core file with no extension required, so any reader that follows the spec
+takes it — `tests/test_3mf_reader.py` checks that with lib3mf.
 
 ---
 
@@ -215,6 +217,10 @@ promises end to end:
 ```bash
 .venv/bin/python -m unittest discover tests
 ```
+
+`tests/test_3mf_reader.py` reads the exported 3MF back with lib3mf, the 3MF
+Consortium's reference reader and the criterion Bambu Studio's documentation
+uses for compatibility. It skips unless you `pip install lib3mf`; CI installs it.
 
 ## Fonts
 

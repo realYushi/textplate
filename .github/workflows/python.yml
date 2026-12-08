@@ -37,6 +37,13 @@ jobs:
       - name: Install the package
         run: pip install .
 
+      # The 3MF Consortium's own reader, which is what "Bambu Studio can open
+      # it" means in practice. Installed on one leg only: it is a reader, not a
+      # dependency, and the tests skip cleanly where it is absent.
+      - name: Install the 3MF reference reader
+        if: matrix.python-version == '3.13'
+        run: pip install lib3mf
+
       - name: Run the tests
         run: python -m unittest discover -s tests -q
 

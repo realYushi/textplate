@@ -361,12 +361,20 @@ def write_3mf(path: str, parts: Sequence[tuple[str, Mesh, str]]) -> None:
 
     `parts` entries are (name, mesh, colour). Bambu/Orca read the extruder
     assignment from Metadata/model_settings.config, which we also write.
+
+    Object ids start at 2, because `<basematerials id="1">` is a resource too
+    and resources share one id space. With objects at 1..n the file has two
+    resources called 1, and lib3mf — the reference reader, and the one Bambu
+    Studio's core-spec path follows — refuses the whole file with "Duplicate
+    Resource ID".
     """
+    first = 2  # 1 is the basematerials group
     mats, mesh_xml, objects, settings = [], [], [], []
     for idx, (name, mesh, colour) in enumerate(parts, start=1):
+        oid = first + idx - 1
         mats.append(f'  <base name="{colour}" displaycolor="{colour}FF"/>')
         objects.append(
-            f'  <object id="{idx}" type="model" name="{name}" '
+            f'  <object id="{oid}" type="model" name="{name}" '
             f'pid="1" pindex="{idx - 1}">\n'
             f"   <mesh>\n    <vertices>\n"
             + "".join(
@@ -381,7 +389,7 @@ def write_3mf(path: str, parts: Sequence[tuple[str, Mesh, str]]) -> None:
             + "    </triangles>\n   </mesh>\n  </object>"
         )
         settings.append(
-            f'  <object id="{idx}">\n'
+            f'  <object id="{oid}">\n'
             f'   <metadata key="name" value="{name}"/>\n'
             f'   <metadata key="extruder" value="{idx}"/>\n'
             f"  </object>"
@@ -395,7 +403,7 @@ def write_3mf(path: str, parts: Sequence[tuple[str, Mesh, str]]) -> None:
         '  <basematerials id="1">\n' + "\n".join(mats) + "\n  </basematerials>\n"
         + "\n".join(objects)
         + "\n </resources>\n <build>\n"
-        + "".join(f'  <item objectid="{i}"/>\n' for i in range(1, len(parts) + 1))
+        + "".join(f'  <item objectid="{first + i}"/>\n' for i in range(len(parts)))
         + " </build>\n</model>\n"
     )
     model_settings = (
