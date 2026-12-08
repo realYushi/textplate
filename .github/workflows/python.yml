@@ -39,3 +39,14 @@ jobs:
 
       - name: Run the tests
         run: python -m unittest discover -s tests -q
+
+      # The tests above import `textplate` from the working tree, so the fonts
+      # are simply next to the code and a broken `package-data` line would leave
+      # them green. This is the only step that looks inside an installable
+      # artefact, and the 21 faces are what make `--font DynaPuff` work on a
+      # machine with nothing installed.
+      - name: Check the wheel carries the fonts and their licences
+        if: matrix.python-version == '3.13'
+        run: |
+          pip wheel . --no-deps -w "$RUNNER_TEMP/wheel"
+          python tests/check_wheel.py "$RUNNER_TEMP"/wheel/*.whl
