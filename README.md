@@ -47,12 +47,14 @@ The generated HTML opens directly in a browser.
 
 The browser app is not in the repository (`web/dist/` is generated) — build it
 once with the command above. The 21 fonts are: they ship inside the Python
-package at `textplate/fonts/`, and the app's build inlines its copy from there.
+package at `textplate/fonts/`, and the app's build copies them from there —
+into `dist/` for the page to fetch, or into the HTML itself for the standalone
+file.
 
 Live at **https://textplate.yushi91.com/**, served by **GitHub Pages** from
 `.github/workflows/pages.yml` on every push to `main`: the workflow builds the
-single file with the locked esbuild version, runs the mesh and icon checks,
-and publishes `web/dist/`.
+page with the locked esbuild version, runs the mesh and icon checks, and
+publishes `web/dist/`.
 
 The custom domain is a DNS-only CNAME — `textplate` → `realyushi.github.io`,
 proxy **off** — registered in the repo's Pages settings. GitHub serves the site

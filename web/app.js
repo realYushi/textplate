@@ -1050,9 +1050,12 @@ async function installFontFaces() {
     if (name === EMOJI_FONT) continue;
     try {
       const bytes = decodeFontUrl(url);
-      if (!bytes) continue;                       // fetched at runtime instead
-      const face = new FontFace(`kg-${name}`, bytes.buffer.slice(
-        bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      // The standalone page carries each face as a deflated data URL; the
+      // hosted one points at a file, and FontFace takes that URL as its source.
+      const source = bytes
+        ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+        : `url("${url}")`;
+      const face = new FontFace(`kg-${name}`, source);
       await face.load();
       document.fonts.add(face);
     } catch { /* a face that will not load just falls back in the picker */ }

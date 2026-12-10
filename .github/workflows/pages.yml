@@ -36,7 +36,7 @@ jobs:
       - name: Install browser build dependencies
         run: npm ci --prefix web
 
-      - name: Build the single-file app
+      - name: Build the app
         run: npm run build --prefix web
 
       - name: Check mesh generation

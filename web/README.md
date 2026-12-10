@@ -12,12 +12,15 @@ xdg-open dist/textplate.html        # Linux
 start dist\textplate.html           # Windows
 ```
 
-`dist/textplate.html` (~2.5 MB) is the whole app. Double-clicking works; there is
-nothing to start and nothing to install. It also runs from a USB stick.
+`dist/textplate.html` (2.6 MB) is the whole app. Double-clicking works; there
+is nothing to start and nothing to install. It also runs from a USB stick.
 
-The build also writes the same bytes to `dist/index.html`, because that is the
-name a static host serves by default. Uploading the `dist/` folder to Cloudflare
-Pages, GitHub Pages, Netlify, S3, or any other static host is enough — there is
+The build also writes `dist/index.html`, because that is the name a static host
+serves by default. It is the same app with one difference: it fetches its faces
+from `fonts/` instead of carrying them inline, which keeps the page under the
+1 MB that Messages will preview (see The share card). Uploading the `dist/`
+folder to Cloudflare Pages, GitHub Pages, Netlify, S3, or any other static host
+is enough — there is
 nothing to run on a server, no build step on their side, no environment
 variables, and no headers to set. See [Hosting](#hosting).
 
@@ -405,15 +408,16 @@ the Pages site does it), re-registering the domain is what asks GitHub to
 provision a new one. It took about a minute to go `approved` and another thirty
 seconds for the edge to start serving the right certificate.
 
-The app is one file, plus the three small files a browser or a crawler asks
-for by name. The app has no server-side code, no API calls, no cookies, and no
-build step on the host; the only browser storage it uses is
-`localStorage` for the current design, so every visitor's design stays on their
-own machine. Any static host works, and so does `file://`.
+The published site is one page plus the files it fetches: the 21 faces under
+`fonts/`, the share card, the icon. The app has no server-side code, no API
+calls, no cookies, and no build step on the host; the only browser storage it
+uses is `localStorage` for the current design, so every visitor's design stays
+on their own machine. Any static host works, and so does `file://`.
 
 ```bash
 npm ci                            # install the build dependency
-npm run build                     # writes dist/index.html + dist/textplate.html,
+npm run build                     # writes dist/index.html (faces in ./fonts/),
+                                  # dist/textplate.html (every face inlined),
                                   # plus og.png, logo.png and favicon.ico
 ```
 
@@ -423,19 +427,18 @@ the whole pipeline. Nothing here needs a Cloudflare API token, an account ID, a
 
 Cloudflare Pages, GitHub Pages, Netlify, Vercel, S3 + CloudFront, and `python3
 -m http.server` are all the same exercise: serve `dist/` and open `/`. No
-`_redirects`, no `_headers`, no routing rules — the whole app is `index.html`
-with everything inlined, so there is no asset path that can 404. The files
-beside it exist because something other than the page fetches them: `og.png`
-by the link-preview crawler, `favicon.ico` by a browser that will not take the
-inline icon, `logo.png` by iOS for a home-screen icon.
+`_redirects`, no `_headers`, no routing rules. The files beside it exist
+because something other than the inlined page fetches them: `fonts/` by the
+app, `og.png` by the link-preview crawler, `favicon.ico` by a browser that will
+not take the inline icon, `logo.png` by iOS for a home-screen icon.
 
 Two things worth knowing if you host it:
 
-- **It is 2.5 MB as one file, 1.6 MB gzipped.** A host that compresses by default
-  (GitHub Pages, Cloudflare Pages, Netlify all do) sends the 1.6 MB. The 255 ms
-  to `DOMContentLoaded` and 352 ms to `load` is parse-and-evaluate time for the
-  2.5 MB payload served from loopback, so it is a floor, not a network
-  estimate — on a slow phone connection, add the download.
+- **Two builds, one source.** `dist/textplate.html` is 2.6 MB with every face
+  inlined: that is the file to double-click with no network. `dist/index.html`
+  is 786 KB and fetches the faces from `fonts/` instead, because Messages will
+  not preview a page over 1 MB (see the share-card section). A second visit
+  serves the faces from cache, so it is smaller again.
 - **The Python CLI is not hosted.** `textplate make` is a local tool; only the
   browser front-end is a static site. `dist/` contains no Python.
 
@@ -451,6 +454,14 @@ point at, and `build.mjs` refuses to build if it is not exactly 1200x630, which
 is the ratio Facebook crops to. The tags hold an absolute URL
 (`https://textplate.yushi91.com/og.png`) because a preview crawler has no page
 to resolve a relative path against, and it runs no JavaScript.
+
+The published page also has to stay under 1 MB, which is why its faces are
+files rather than inline data. Apple's Messages will not preview a page whose
+main resource is over 1 MB — [TN3156](https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages),
+which also asks for images at least 900 px wide. With the 21 faces inlined the
+page was 2.6 MB, so Facebook showed the card and every iMessage arrived with a
+title and no picture. `build.mjs` fails if `index.html` creeps back over
+1,000,000 bytes, because the failure is silent and only shows up on a phone.
 
 That means every share shows the same card. A `#d=` link is read by the app,
 not by the crawler, so a per-design preview would need a server that renders

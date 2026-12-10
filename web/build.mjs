@@ -50,16 +50,32 @@ console.log(
   `${(inlineBytes / 1e6).toFixed(2)} MB inlined`,
 );
 
-const { outputFiles: [script] } = await build({
-  absWorkingDir: here,
-  entryPoints: ["app.js"],
-  bundle: true,
-  format: "iife",
-  charset: "utf8",
-  write: false,
-  define: { "import.meta.inlineFontUrls": JSON.stringify(fontUrls) },
-});
-
+/* Two bundles of the same source, differing only in where the faces live.
+ *
+ * The standalone copy inlines them, because it is the file a reader
+ * double-clicks with no network. The hosted copy points at files instead, and
+ * the reason is not weight for its own sake: Apple's Messages refuses to
+ * preview a page whose main resource is over 1 MB (TN3156), and inlining 21
+ * fonts put this one at 2.6 MB. A link with no preview is the bug being fixed
+ * here, so the published root has to stay under that ceiling.
+ */
+async function bundle(fontMap) {
+  const { outputFiles: [out] } = await build({
+    absWorkingDir: here,
+    entryPoints: ["app.js"],
+    bundle: true,
+    format: "iife",
+    charset: "utf8",
+    write: false,
+    define: { "import.meta.inlineFontUrls": JSON.stringify(fontMap) },
+  });
+  return out.text;
+}
+const linkedFonts = Object.fromEntries(
+  Object.entries(fontFiles).map(([name, file]) => [name, `./fonts/${file}`]),
+);
+const script = await bundle(fontUrls);          // everything inlined
+const linkedScript = await bundle(linkedFonts); // faces fetched from ./fonts/
 const html = read("index.html");
 const stylesheetTag = '<link rel="stylesheet" href="styles.css">';
 const appTag = '<script type="module" src="app.js"></script>';
@@ -120,25 +136,35 @@ if (unshipped.length) {
   throw new Error(`Licence file not carried into the page: ${unshipped.join(", ")}`);
 }
 const notices = noticeFiles.map((file) => read(file).trimEnd()).join("\n\n");
-const out = html
+const page = (js) => html
   .replace(logoSrc, `src="data:image/png;base64,${logo}"`)
   .replace(iconTag, `<link rel="icon" type="image/png" href="data:image/png;base64,${logo}">`)
   .replace(stylesheetTag, () => `<!--\n${notices}\n-->\n<style>\n${read("styles.css")}</style>`)
   .replace(/<script src="(libs\/[^"\n]+)"><\/script>/g,
     (_tag, file) => `<script>/* ${file} */\n${read(file)}\n</script>`)
-  .replace(appTag, () => `<script>\n${script.text}</script>`);
+  .replace(appTag, () => `<script>\n${js}</script>`);
+const out = page(linkedScript);       // the published root, faces in ./fonts/
+const standalone = page(script);      // the file to double-click, faces inside
 
 const distDir = path.join(here, "dist");
 fs.mkdirSync(distDir, { recursive: true });
 const outPath = path.join(distDir, "textplate.html");
-fs.writeFileSync(outPath, out);
+fs.writeFileSync(outPath, standalone);
 // Static hosts serve index.html by default. Both names contain the full app.
-fs.writeFileSync(path.join(distDir, "index.html"), out);
+const indexOutPath = path.join(distDir, "index.html");
+fs.writeFileSync(indexOutPath, out);
 // Nobody opens a 2.5 MB page to look for its terms, so check the bytes on disk
 // instead of the string we meant to write.
-if (!fs.readFileSync(outPath, "utf8").includes(notices)) {
-  throw new Error("Licence notices did not survive into dist/textplate.html");
+for (const file of [outPath, indexOutPath]) {
+  if (!fs.readFileSync(file, "utf8").includes(notices)) {
+    throw new Error(`Licence notices did not survive into ${path.basename(file)}`);
+  }
 }
+
+// The faces the published page fetches by URL, and the reason it can be small.
+const fontOut = path.join(distDir, "fonts");
+fs.mkdirSync(fontOut, { recursive: true });
+for (const file of onDisk) fs.copyFileSync(path.join(fontDir, file), path.join(fontOut, file));
 
 /* The files something else fetches by name, as opposed to the page it does not.
  *
@@ -158,13 +184,24 @@ if (ogSize.width !== 1200 || ogSize.height !== 630) {
   throw new Error(`og.png is ${ogSize.width}x${ogSize.height}, needs 1200x630`);
 }
 fs.writeFileSync(path.join(distDir, "og.png"), og);
+
+/* Apple's Messages refuses to preview a page whose main resource is over 1 MB
+ * (TN3156), and it is the one crawler that says so out loud. The published
+ * root is therefore the bundle with the faces linked rather than inlined: if
+ * that ever creeps back over the line, every iMessage link silently loses its
+ * card, which is the failure this split exists to prevent.
+ */
+const rootBytes = fs.statSync(indexOutPath).size;
+if (rootBytes > 1_000_000) {
+  throw new Error(`dist/index.html is ${rootBytes} bytes; Messages will not preview a page over 1 MB`);
+}
 // Safari asks for /favicon.ico when it will not use a data: URI, and a home
 // screen icon has to be a URL, not an inline byte string.
 fs.writeFileSync(path.join(distDir, "favicon.ico"), icoFromPng(logoBytes));
 fs.writeFileSync(path.join(distDir, "logo.png"), logoBytes);
 
-const kb = (Buffer.byteLength(out) / 1024).toFixed(0);
-console.log(`wrote ${path.relative(process.cwd(), outPath)} (${kb} KB)`);
-console.log(`  fonts inlined: ${Object.keys(fontUrls).join(", ")}`);
+const kb = (bytes) => (bytes / 1024).toFixed(0);
+console.log(`wrote dist/textplate.html (${kb(Buffer.byteLength(standalone))} KB, every face inlined)`);
+console.log(`      dist/index.html     (${kb(rootBytes)} KB, ${onDisk.length} faces fetched from ./fonts/)`);
 console.log("open it with:  open dist/textplate.html   (no server needed)");
-console.log("host it with:  dist/index.html is the same bytes for a static host");
+console.log("host it with:  serve dist/ and open /      (index.html + fonts/ + og.png)");
