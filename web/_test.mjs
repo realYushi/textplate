@@ -230,6 +230,56 @@ for (const [name, cfg] of Object.entries(cases)) {
   }
 }
 
+/* ---- an icon rides the curve too ---------------------------------------- */
+/**
+ * `curveDeg` bends the band, and the icon is part of the band.
+ *
+ * It used to bend only the letters, then hang the icon off the BOUNDING BOX of
+ * the arch — so at 60 degrees the heart sat beside the middle of the arch
+ * instead of beside the end of the word, with the plate grown to reach it. A
+ * mesh audit cannot see that (both versions are closed solids), hence a
+ * measurement of the drawn geometry:
+ *   1. the gap between the icon and the nearest letter stays the icon gap, so
+ *      the two never drift apart;
+ *   2. the icon's height follows the arc, i.e. it really moved — a fix that
+ *      simply kept the icon flat would pass (1) on a shallow curve by luck.
+ */
+{
+  const problems = [];
+  const side = { left: "heart", right: "", top: "", bottom: "" };
+  const under = (deg) => {
+    const m = core.buildModel({ text: "Marisa", curveDeg: deg, icons: side }, font, { emojiFont });
+    const points = (name) => m.parts.find((p) => p.name === name)
+      .polys.flatMap((g) => g.flatMap((r) => r));
+    const icon = points("icon"), text = points("text");
+    let gap = Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of icon) { if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    for (const p of icon) {
+      for (const q of text) {
+        const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+        if (d < gap) gap = d;
+      }
+    }
+    return { gap, cy: (y0 + y1) / 2 };
+  };
+  const flat = under(0);
+  for (const deg of [0, 30, 60, 90]) {
+    const { gap, cy } = under(deg);
+    // 3 mm is the icon gap (1.5) with room for the arc's own curvature; the
+    // pre-fix build measured 12.4 mm at 60 degrees.
+    if (gap > 3) problems.push(`${deg} deg: icon is ${gap.toFixed(1)} mm from the nearest letter`);
+    if (deg > 0 && Math.abs(cy - flat.cy) < 0.5 * (deg / 90) * 5) {
+      problems.push(`${deg} deg: icon height barely moved (${(cy - flat.cy).toFixed(2)} mm)`);
+    }
+  }
+  if (problems.length) {
+    failures++;
+    console.log("FAIL  icon on curve     " + problems.join("; "));
+  } else {
+    console.log("PASS  icon on curve     stays beside the word and follows the arc at 0/30/60/90 deg");
+  }
+}
+
 /* ---- icon picker: tiles must be the shapes the model prints ------------- */
 /**
  * The grid is baked from the font (icons.js, via _presets.mjs), which means it

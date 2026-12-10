@@ -42,6 +42,11 @@ The panel is a single scroll of sections: Text, Spacing, Icons, Build, Colours,
 Hang tab, Magnets. Each header folds its section, a folded Icons header still
 names the side it is aimed at, and the fold state is remembered between visits.
 
+The canvas has no status line. It used to report parts, triangles and
+milliseconds above the piece; that is a build log standing on top of the thing
+you are looking at, and none of it changes what you do next. A failed build
+says so in the warning box, which is where the canvas already explains itself.
+
 This replaced a Simple/Advanced switch that hid the rows with a good default,
 plus three Text / Style / Ring tabs. Two ways to hide the same control meant the
 switch decided what a reader was allowed to see before they had looked at it,
@@ -62,6 +67,12 @@ or the slot's `×` to empty it. All four slots share one size, gap and colour �
 they are placement, and per-slot sizes would be four numbers nobody tunes
 together. A tile with a small dot in its corner is a shape in use on a side you
 are not currently aiming at.
+
+A **shuffle** button sits at the end of the slot row. One press rolls a new
+shape into every filled side and into the aimed one, so a four-icon keychain
+re-rolls as a set and keeps its shape while a first press on an empty design
+still does something. It draws from the same 40 tiles, so it cannot land on a
+shape that fails to print.
 
 The palette is 40 baked outlines in 5 themed rows (faces, symbols, animals,
 things, nature), not a grid of emoji characters. That distinction is the whole
@@ -160,7 +171,10 @@ slightly higher ambient so the underside of the plate does not go flat.
 ## Features
 
 - **Text** — up to N lines, per-line size, tracking, line gap, left/center/right
-  alignment, uppercase, and arched text (curve slider, ±150°). The box starts
+  alignment, uppercase, and arched text (curve slider, ±150°). The curve bends
+  the whole band, icons included: an icon is placed beside the flat word and
+  then taken onto the same arc, so it stays attached to the end it belongs to.
+  The box starts
   with a two-line example that includes an emoji (`Happy / Birthday 🎂`), since
   nothing else shows that either is allowed.
 - **Fonts** — 21 bundled display faces (Titan One, Luckiest Guy, Alfa Slab One,
@@ -316,7 +330,7 @@ with no error.
 Loading reloads the page. Every control reads `cfg` once at init, and a reload
 re-runs that binding path instead of needing a repaint-all kept in step with
 forty controls. A file that fails to parse leaves the current design alone and
-says so in the status line.
+says so in the warning box on the canvas.
 
 ### Share
 

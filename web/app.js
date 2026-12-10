@@ -645,6 +645,40 @@ function setSlot(side, value) {
   scheduleBuild(false, 0);
 }
 
+/**
+ * Roll new shapes into the icons.
+ *
+ * Every side that already carries a shape gets a different one, so a four-icon
+ * keychain re-rolls as a set and keeps its shape. The side being aimed at is
+ * always included, empty or not: a button pressed while pointing at the right
+ * side that leaves the right side empty reads as broken, and aiming is how the
+ * rest of this section already says where a shape goes.
+ *
+ * Tiles rather than arbitrary emoji: the shuffle can only land on a shape that
+ * is known to print, which is the promise the baked grid already makes.
+ */
+function shuffleIcons() {
+  const pool = ICON_GROUPS.flatMap((g) => g.items.map((it) => it.icon));
+  const slots = iconSlots(cfg);
+  const sides = [...new Set([...ICON_SIDES.filter((s) => slots[s]), iconAim])];
+  const next = { ...slots };
+  const taken = new Set();
+  for (const side of sides) {
+    let pick = pool[Math.floor(Math.random() * pool.length)];
+    // Four sides showing the same doodle is not a shuffle. The pool is 40, so a
+    // dozen retries all but always finds a free one; after that, whatever comes
+    // up wins over looping forever.
+    for (let i = 0; i < 12 && taken.has(pick); i++) {
+      pick = pool[Math.floor(Math.random() * pool.length)];
+    }
+    taken.add(pick);
+    next[side] = pick;
+  }
+  cfg.icons = cleanIcons(next);
+  syncIconPick();              // repaints the slots, the tiles and the field
+  scheduleBuild(false, 0);
+}
+
 /** Draw one side's slot box: glyph or placeholder, name, and the clear button. */
 function syncIconSlots() {
   const wrap = $("iconslots");
@@ -1169,6 +1203,8 @@ const initUI = () => {
   // would otherwise open aimed at an empty left side, with no tile lit.
   iconAim = ICON_SIDES.find((s) => iconSlots(cfg)[s]) || "left";
   buildIconPicker();
+  const shuffleButton = $("btnShuffle");
+  if (shuffleButton) shuffleButton.onclick = shuffleIcons;
   if (iconText_) {
     // The field edits whichever side is aimed at, so it is repainted by
     // syncIconPick rather than seeded once here.
@@ -1287,6 +1323,26 @@ let building = false, buildAgain = false;
 /** True while the model on screen is the "no text yet" placeholder. */
 let emptyModel = false;
 
+/**
+ * Say on the canvas that a build failed.
+ *
+ * The status line that used to report parts, triangles and milliseconds is
+ * gone: it was a build log sitting on top of the thing you are looking at, and
+ * the numbers change nothing about what you do next. The one line from it that
+ * mattered — "this did not build" — goes to the warning box, which is already
+ * where the canvas explains itself. Text is set with textContent because a
+ * message can quote what the user typed (a bad icon, a font name).
+ */
+function reportError(err) {
+  const wb = $("warnbox");
+  if (!wb) { console.error(err); return; }
+  const line = document.createElement("div");
+  line.textContent = "⚠️ " + (err && err.message ? err.message : String(err));
+  wb.classList.remove("calm");
+  wb.replaceChildren(line);
+  wb.style.display = "block";
+}
+
 async function doBuild() {
   if (building) { buildAgain = true; return; }
   building = true;
@@ -1334,7 +1390,6 @@ async function doBuild() {
     window.__kgParts = parts3d;
     window.__kgFonts = { font, emojiFont };
     sizeGesture = false;
-    const tris = scene.count;
     const ms = Math.round(performance.now() - t0);
     lastBuildMs = ms;
     const warn = model.warnings;   // an ARRAY; `.length` is used by the legend dot
@@ -1358,24 +1413,9 @@ async function doBuild() {
         : "";
     }
   }
-    // The bar hides its report on a phone to buy the canvas pixels (see the
-    // 720 px rule). An error must survive that, so the class is cleared for a
-    // normal build and set for a failure.
-    $("stat").classList.remove("err");
-    $("stat").innerHTML =
-      `${model.info.parts.length} part${model.info.parts.length > 1 ? "s" : ""}`
-      + `<i>·</i><span class="tris">${(tris / 1000).toFixed(1)}k tris</span>`
-      + `<i>·</i>${ms} ms${fast ? " (fast)" : ""}`;
-    if (emptyModel) {
-      $("stat").innerHTML = `<span class="placeholder">No text yet — type something to build a keychain</span>`;
-    }
-    // Phone bars hide the build report to buy the canvas pixels (the 720 px
-    // rule); this class is what keeps the two lines that are not reports.
-    $("stat").classList.toggle("ph", emptyModel);
-    // The bar can say "no text yet" while the canvas shows a finished-looking
-    // keychain, because the placeholder really is built. Fading it is what makes
-    // the two agree: the shape is still there to aim at, but it reads as a ghost
-    // of a design rather than as the user's piece.
+    // A placeholder build still produces a real keychain, so the canvas shows
+    // one. Fading it is what makes it read as a ghost of a design to aim at
+    // rather than as the user's piece.
     document.querySelector(".viewwrap")?.classList.toggle("empty", emptyModel);
     // Export needs something to export. Disabling the buttons says so up front;
     // a button that looks live and silently does nothing reads as broken.
@@ -1404,8 +1444,7 @@ async function doBuild() {
     dirty = true;
   } catch (err) {
     console.error(err);
-    $("stat").classList.add("err");
-    $("stat").textContent = "⚠️ " + err.message;
+    reportError(err);
   } finally {
     building = false;
     cv.classList.remove("busy");
@@ -2741,8 +2780,7 @@ function loadCfg(file) {
     if (notes.length) console.info("config import:", notes);
     location.reload();
   }).catch((err) => {
-    $("stat").classList.add("err");
-    $("stat").textContent = "⚠️ " + err.message;
+    reportError(err);
   }).finally(() => { sel.value = ""; });
 }
 
@@ -2764,8 +2802,7 @@ const slug = (s) =>
     await doBuild();
   } catch (err) {
     console.error(err);
-    $("stat").classList.add("err");
-    $("stat").textContent = "⚠️ " + err.message;
+    reportError(err);
   }
   requestAnimationFrame(frame);
 })();

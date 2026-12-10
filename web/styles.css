@@ -10,7 +10,7 @@
     --line2: #333b4a;
     --fg: #e9edf5;
     --dim: #8794a9;
-    --dim2: #75829a;   /* 4.7:1 on the panel — dim2 carries real text (.note, .stat) */
+    --dim2: #75829a;   /* 4.7:1 on the panel — dim2 carries real text (.note) */
     --accent: #4f9dff;
     --accentfg: #05121f;
     --ok: #4ade80;
@@ -36,7 +36,7 @@
     --line2: #c4ccd9;
     --fg: #171a20;
     --dim: #4e5666;
-    --dim2: #626b7a;   /* >= 4.5:1 on the panel — dim2 carries real text (.note, .stat) */
+    --dim2: #626b7a;   /* >= 4.5:1 on the panel — dim2 carries real text (.note) */
     --accent: #2f6fe4;
     --accentfg: #ffffff;
     --ok: #1f9d55;
@@ -206,6 +206,19 @@
      at 406: the two rows are one control and have to share one measure. */
   .iconslots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
     max-width: 406px; margin: 0 0 8px; }
+  /* The four sides and the shuffle sit in one row: the button belongs to the
+     row it acts on, not to the section header above it. */
+  .iconhead { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
+  .iconhead .iconslots { flex: 1; min-width: 0; margin-bottom: 0; }
+  button.shuffle {
+    flex: none; width: 34px; height: 34px; display: grid; place-items: center;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    color: var(--dim); cursor: pointer;
+    transition: color .12s, border-color .12s, background .12s;
+  }
+  button.shuffle:hover { color: var(--fg); background: var(--hover); border-color: var(--line2); }
+  button.shuffle:active { transform: translateY(1px); }
+  button.shuffle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .iconslot {
     position: relative;
     display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -440,16 +453,6 @@
     display: flex; align-items: center; gap: 7px; padding: 8px 12px;
     border-bottom: 1px solid var(--line); background: var(--panel); min-height: 46px;
   }
-  .stat { color: var(--dim2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
-          overflow: hidden; text-overflow: ellipsis; }
-  .stat b { color: var(--fg); font-weight: 600; }
-  /* The separator is drawn by the <i> but the SPACING is a gap on the flex
-     container, so hiding a segment never glues two numbers together. */
-  .stat { display: flex; align-items: baseline; gap: 0; }
-  .stat > * + *::before { content: ""; }
-  .stat i { font-style: normal; color: var(--dim2); padding: 0 6px; }
-  .stat .placeholder { color: var(--dim); font-style: italic; }
-  .titleblock { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
   .spacer { flex: 1; min-width: 8px; }
 
   /* --------------- export ---------------
@@ -577,9 +580,6 @@
        it regardless of width: that is the case with no other way to learn the
        gestures. */
     .hint { display: none; }
-    /* Drop the triangle count; the separators keep their own spacing, so the
-       remaining segments stay readable instead of running together. */
-    .stat .tris, .stat i:nth-of-type(2) { display: none; }
   }
   @media (max-width: 1180px) and (hover: none) and (pointer: coarse) {
     .hint { display: block; }
@@ -606,6 +606,10 @@
     .gutter::after { inset: auto 0 0 0; width: auto; height: 1px; }
     .gutter i { width: 34px; height: 4px; }
     .side { grid-column: 1; grid-row: 3; }
+    /* The bar has nothing left to hold: its report is gone, and the export, the
+       Share and the file buttons all move into the panel when the layout
+       stacks. Hiding it buys the canvas a whole row on a phone. */
+    .bar { display: none; }
     .brand .btn, .acts .btn { min-height: 44px; }
     @container panel (max-width: 430px) {
       .brand { flex-wrap: wrap; }
@@ -614,23 +618,6 @@
   }
   @media (max-width: 720px) {
     .legend { display: none; }
-    /* The stat is a build report — triangle count and milliseconds. On a phone
-       it costs a whole wrapped row of a 390 px bar, and the canvas below pays
-       for it in pixels. The buttons are what hands are here for, so the report
-       goes. An ERROR is not a report, though: hiding that would leave a broken
-       build with no explanation anywhere on screen, so `.err` brings the line
-       back and it is allowed to wrap. */
-    .bar { flex-wrap: wrap; row-gap: 6px; min-height: 0; padding: 7px 10px; }
-    .titleblock { flex: 1 0 100%; order: 3; }
-    .stat { display: none; }
-    /* Not a report, so it survives: a failure has nothing else on screen to
-       explain it, and `.ph` is the "no text yet" line that tells a first-time
-       visitor what to type. */
-    .stat.err, .stat.ph { display: block; }
-    /* The bar is a status line on a phone. The export and Share have moved to
-       the brand row and the file buttons into the panel, so it only has to
-       appear when it has something to report. */
-    .bar:not(:has(.stat:is(.err, .ph))) { display: none; }
     .spacer { display: none; }
   }
   /* Respect the OS setting. The transforms here are 2-4 px presses and 12 ms

@@ -133,7 +133,22 @@
              anticipate. The grid and the field write the SAME side, so there
              is never a question of where a tap goes. -->
         <summary>Icons <em id="iconname"></em></summary>
-        <div class="iconslots" id="iconslots" role="group" aria-label="Icon sides"></div>
+        <div class="iconhead">
+          <div class="iconslots" id="iconslots" role="group" aria-label="Icon sides"></div>
+          <!-- One tap for a different drawing of the same design: it rolls new
+               shapes into the sides that are already filled, so the shape of
+               the keychain is what stays. -->
+          <button type="button" class="shuffle" id="btnShuffle"
+                  title="New random shapes for the icons"
+                  aria-label="Shuffle the icons">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/>
+              <polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/>
+              <line x1="4" y1="4" x2="9" y2="9"/>
+            </svg>
+          </button>
+        </div>
         <div class="iconpick" id="iconpick" role="group" aria-label="Icon presets"></div>
         <p class="note">
           Click a side, then a shape. Any of the four can be left empty. Something else? Paste any emoji below — a family and a flag work too, or <a href="https://getemoji.com/" target="_blank" rel="noopener noreferrer">browse getemoji</a>.
@@ -269,14 +284,10 @@
 
   <main class="stage">
     <div class="bar">
-      <!-- What the piece is, and the file. The width used to live here as a
-           field, two − / + buttons and a pair of read-only dimensions, and the
-           camera as four view presets. Both moved out: the width is the guide
-           on the canvas, which is where the drag gesture already is, and the
-           camera is the canvas itself. -->
-      <div class="titleblock">
-        <span class="stat" id="stat">loading…</span>
-      </div>
+      <!-- The file, and nothing else. The build report (parts, triangles, ms)
+           used to sit on the left; it was a log line standing on top of the
+           thing you are looking at. A failed build says so in the warning box
+           instead, next to every other thing that needs saying. -->
       <div class="spacer"></div>
       <button class="btn" id="btnStl" title="All parts merged, for slicers without multi-material 3MF">STL</button>
       <button class="btn" id="btnObj" title="Colour groups, for Blender and PrusaSlicer">OBJ</button>

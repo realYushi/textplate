@@ -626,8 +626,16 @@ export function shapeText(font, text, opts = {}) {
   const cy = (all.y0 + all.y1) / 2;
   contours = contours.map((c) => c.map(([x, y]) => [x, y - cy]));
 
+  // The frame the curve is bent around, kept so anything else that belongs to
+  // the same composition can ride it. An icon beside a bent word used to sit
+  // flat against the arc's bounding box, which is nowhere near the words: the
+  // band is what curves, and the icon is part of the band.
+  const flat = boundsOfContours(contours);
+  let arc = null;
   if (Math.abs(curveDeg) > 0.5) {
-    contours = bendToArc(contours, curveDeg);
+    const bent = arcBend(contours, curveDeg);
+    contours = bent.polys;
+    arc = { bbox: bent.bbox, deg: curveDeg, shift: bent.shift };
   }
   // Resolve overlaps on a simplified copy. `evenOdd` runs a full Clipper union,
   // and its cost is quadratic-ish in ring points: 16 586 raw points cost 123 ms,
@@ -650,6 +658,11 @@ export function shapeText(font, text, opts = {}) {
     lines: lineData.map((l) => ({ advance: l.advance, cap: l.cap })),
     width,
     upem,
+    // Bounds before the bend, and the bend itself: a caller that places
+    // anything relative to the text (an icon, a lug) needs the flat frame and
+    // the same arc, not the bent bounding box.
+    flat,
+    arc,
   };
 }
 
@@ -664,24 +677,65 @@ function boundsOfContours(contours) {
 
 /** Bend text along an arc of `deg` total sweep (0 = flat). */
 export function bendToArc(contours, deg) {
-  const bb = boundsOfContours(contours);
+  return arcBend(contours, deg).polys;
+}
+
+/**
+ * Bend flat contours onto an arc, and report the frame that was used.
+ *
+ * `bbox` is measured across the composition, so every polygon bent with the
+ * same frame shares one circle: text and the icons beside it cannot drift apart
+ * by being measured separately. `shift` is the translation that lands the bent
+ * set centred on the origin; anything else riding the arc has to apply it too.
+ */
+function arcBend(polys, deg) {
+  const bbox = boundsOfContours(polys);
+  const bend = arcMap(bbox, deg);
+  const bent = polys.map((c) => c.map(bend));
+  const after = boundsOfContours(bent);
+  const shift = [-(after.x0 + after.x1) / 2, -(after.y0 + after.y1) / 2];
+  return {
+    polys: bent.map((c) => c.map(([x, y]) => [x + shift[0], y + shift[1]])),
+    bbox,
+    deg,
+    shift,
+  };
+}
+
+/** The point map for a `deg` sweep across `bbox`; no translation applied. */
+function arcMap(bbox, deg) {
   const sweep = (Math.abs(deg) * Math.PI) / 180;
-  const R = Math.max(bb.w, 1e-3) / Math.max(sweep, 1e-6);
-  const mid = (bb.x0 + bb.x1) / 2;
-  // Wrap the text around a circle of radius R whose centre sits R below the
-  // baseline: local height maps to radius, horizontal offset to angle, so the
-  // middle of the string rises and its ends fall (an arch, not a bowl).
-  const out = contours.map((c) =>
-    c.map(([x, y]) => {
-      const theta = (x - mid) / R;
-      const rho = R + (y - bb.y0);
-      return [Math.sin(theta) * rho, -R + Math.cos(theta) * rho];
-    }),
-  );
-  // shift so the shape sits around the origin, then rotate to sit tangent
-  const after = boundsOfContours(out);
-  const dx = -(after.x0 + after.x1) / 2, dy = -(after.y0 + after.y1) / 2;
-  return out.map((c) => c.map(([x, y]) => [x + dx, y + dy]));
+  const R = Math.max(bbox.w, 1e-3) / Math.max(sweep, 1e-6);
+  const mid = (bbox.x0 + bbox.x1) / 2;
+  // Wrap around a circle of radius R whose centre sits R below the baseline:
+  // local height maps to radius, horizontal offset to angle, so the middle of
+  // the string rises and its ends fall (an arch, not a bowl).
+  return ([x, y]) => {
+    const theta = (x - mid) / R;
+    const rho = R + (y - bbox.y0);
+    return [Math.sin(theta) * rho, -R + Math.cos(theta) * rho];
+  };
+}
+
+/** Scale a bounds record, so a frame can follow the fit factor. */
+function scaleBounds(b, k) {
+  return { x0: b.x0 * k, y0: b.y0 * k, x1: b.x1 * k, y1: b.y1 * k, w: b.w * k, h: b.h * k };
+}
+
+/** Scale an arc frame, so geometry placed in post-fit units rides the same arc. */
+function scaleArc(arc, k) {
+  if (!arc) return null;
+  return { bbox: scaleBounds(arc.bbox, k), deg: arc.deg, shift: [arc.shift[0] * k, arc.shift[1] * k] };
+}
+
+/** Map a polygon set onto the arc the text was bent along. */
+function rideArc(polys, arc) {
+  if (!arc) return polys;
+  const bend = arcMap(arc.bbox, arc.deg);
+  return mapRings(polys, ([x, y]) => {
+    const [bx, by] = bend([x, y]);
+    return [bx + arc.shift[0], by + arc.shift[1]];
+  });
 }
 
 /* --------------------------------------------------------------- 3. icons */
@@ -785,13 +839,16 @@ export function iconIsWord(icon) {
  * band and the geometry that actually gets drawn are the same numbers: they
  * used to be computed separately, and the estimate was 1 mm short.
  *
- * `textPolys` is already scaled by `f`, and the icon is sized with the same
- * factor, so the two stay in proportion as the type shrinks to fit.
+ * `textBounds` is the FLAT text, already scaled by `f`, and the icon is sized
+ * with the same factor, so the two stay in proportion as the type shrinks to
+ * fit. `arc` is the bend the text took: the icon is placed beside the flat text
+ * and then taken onto the same circle, which is what keeps it attached to the
+ * word it belongs to instead of hanging off the bounding box of the arch.
  */
-function placeIcons(c, textPolys, f, emojiFont) {
+function placeIcons(c, textBounds, f, emojiFont, arc = null) {
   const slots = iconSlots(c);
   const out = { left: null, right: null, top: null, bottom: null };
-  const t = bounds(textPolys);
+  const t = textBounds;
   const tx = (t.x0 + t.x1) / 2, ty = (t.y0 + t.y1) / 2;
   for (const side of ICON_SIDES) {
     const glyph = iconText(slots[side]);
@@ -799,10 +856,12 @@ function placeIcons(c, textPolys, f, emojiFont) {
     const polys = makeIcon(glyph, c.iconSize * f, emojiFont);
     const i = bounds(polys);
     const ix = (i.x0 + i.x1) / 2, iy = (i.y0 + i.y1) / 2;
-    if (side === "left") out[side] = translate(polys, t.x0 - c.iconGap - i.w - i.x0, ty - iy);
-    else if (side === "right") out[side] = translate(polys, t.x1 + c.iconGap - i.x0, ty - iy);
-    else if (side === "top") out[side] = translate(polys, tx - ix, t.y1 + c.iconGap - i.y0);
-    else out[side] = translate(polys, tx - ix, t.y0 - c.iconGap - i.h - i.y0);
+    let placed;
+    if (side === "left") placed = translate(polys, t.x0 - c.iconGap - i.w - i.x0, ty - iy);
+    else if (side === "right") placed = translate(polys, t.x1 + c.iconGap - i.x0, ty - iy);
+    else if (side === "top") placed = translate(polys, tx - ix, t.y1 + c.iconGap - i.y0);
+    else placed = translate(polys, tx - ix, t.y0 - c.iconGap - i.h - i.y0);
+    out[side] = rideArc(placed, arc);
   }
   return out;
 }
@@ -1233,8 +1292,12 @@ function buildOnce(cfg, font, opts = {}) {
 
   // ---- icons
   // Every occupied side is shaped and placed by the same routine the fit
-  // estimate above uses, so the reserve and the geometry cannot disagree.
-  const iconMap = placeIcons(c, textPolys, f, opts.emojiFont || null);
+  // estimate above uses, so the reserve and the geometry cannot disagree. The
+  // flat bounds and the arc come from the shaped text: an icon has to be placed
+  // beside the words as drawn, not beside the bounding box of the arch.
+  const iconMap = placeIcons(
+    c, scaleBounds(shaped.flat, f), f, opts.emojiFont || null, scaleArc(shaped.arc, f),
+  );
   const iconPolys = unionPolys(Object.values(iconMap).filter(Boolean));
 
   let relief = iconPolys ? boolOp(textPolys, iconPolys, "union") : textPolys;
