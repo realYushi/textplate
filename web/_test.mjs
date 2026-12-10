@@ -562,6 +562,17 @@ for (const [name, cfg] of Object.entries(cases)) {
   if (JSON.stringify(round(nasty)) !== JSON.stringify(nasty)) {
     problems.push(`awkward text did not survive: ${JSON.stringify(decodeShare(encodeShare(nasty)).text)}`);
   }
+  // Emoji ride as raw UTF-8 (4 bytes, not 12), separators stay escaped, and a
+  // link sent before that change, with every byte escaped, still opens.
+  const emo = mergeCfg({ ...core.DEFAULTS, text: "Alice 🎒\nRoom~12", icons: { left: "", right: "💙", top: "", bottom: "" } });
+  const emoPayload = encodeShare(emo);
+  if (!emoPayload.includes("🎒") || !emoPayload.includes("💙")) problems.push(`emoji were escaped: ${emoPayload}`);
+  if (/[\s#]|~12/.test(emoPayload.split("~").slice(1).join(""))) problems.push(`a separator leaked unescaped: ${emoPayload}`);
+  const legacy = "1~text=Alice%20%F0%9F%8E%92%0ARoom%7E12~icons=|%F0%9F%92%99||";
+  if (JSON.stringify(mergeCfg(decodeShare(legacy))) !== JSON.stringify(emo)) problems.push("an escaped (older) link no longer opens");
+  const viaHash = new URL(`${SHARE_BASE}#d=${emoPayload}`).hash.slice(3);
+  if (JSON.stringify(mergeCfg(decodeShare(viaHash))) !== JSON.stringify(emo)) problems.push("a browser-escaped hash did not round-trip");
+
   // An empty icon map is a design too, and must not come back as the default.
   const bare = mergeCfg({ ...core.DEFAULTS, icons: { left: "", right: "", top: "", bottom: "" } });
   if (round(bare).icons.left !== "") problems.push("a cleared icon slot came back filled");
@@ -581,8 +592,8 @@ for (const [name, cfg] of Object.entries(cases)) {
     baseColor: "#1E5AA8", textColor: "#F5E6C8", iconColor: "#F5E6C8",
   });
   const url = shareUrl(real, SHARE_BASE);
-  const code = qrLib(0, "M");
-  code.addData(url, "Byte");
+  const code = qrLib(0, "L");
+  code.addData(unescape(encodeURIComponent(url)), "Byte");
   code.make();
   if (!/^https:\/\/textplate\.yushi91\.com\/#d=\S+$/.test(url)) problems.push(`unexpected link shape: ${url}`);
   if (!/^[\x20-\x7e]+$/.test(url)) problems.push("the link is not plain ASCII");

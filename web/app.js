@@ -19,7 +19,7 @@ import {
   PLACEHOLDER_TEXT, autoFit, toPython,
 } from "./core.js";
 import { parseCfg, persistCfg, restoreCfg } from "./config.js";
-import { shareUrl } from "./share.js";
+import { readShareHash, shareUrl } from "./share.js";
 import qrcode from "./libs/qrcode.mjs";
 import { EMOJI_FONT, fontUrls } from "./fonts.js";
 import { ICON_GROUPS } from "./icons.js";
@@ -2664,8 +2664,11 @@ const WEBVIEW = /FBAN|FBAV|FB_IAB|FBIOS|Instagram/i;
  * photographed off a screen. Black on white in both themes for the same reason.
  */
 function drawQr(cv, text) {
-  const code = qrcode(0, "M");
-  code.addData(text, "Byte");
+  // L, not M: the code is shown on a screen or screenshot, not printed and
+  // scuffed, and L saves one version. The library keeps only the low byte of each
+  // UTF-16 unit, so the link goes in as a UTF-8 byte string, or an emoji breaks.
+  const code = qrcode(0, "L");
+  code.addData(unescape(encodeURIComponent(text)), "Byte");
   code.make();
   const count = code.getModuleCount();
   const quiet = 4;                      // the spec's four, in modules
@@ -2703,7 +2706,7 @@ function openShare() {
   try {
     drawQr(cv, url);
   } catch {
-    // One code holds about 2.3 kB at this error-correction level and the text
+    // One code holds about 2.9 kB at this error-correction level and the text
     // box has no limit, so the library refuses rather than truncating. The link
     // still works; only the picture cannot, and the sheet says so.
     cv.hidden = true;
@@ -2780,6 +2783,12 @@ const slug = (s) =>
 
 (async () => {
   initUI();
+  // A share link opened in a tab that already runs the app only changes the
+  // fragment, so the page does not reload and the boot path never reads it.
+  // Reloading hands it to restoreCfg, the same path a fresh load takes.
+  window.addEventListener("hashchange", () => {
+    if (readShareHash()) location.reload();
+  });
   try {
     font = await loadFont(cfg.font);
     await doBuild();

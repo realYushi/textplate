@@ -23,6 +23,21 @@ export const SHARE_VERSION = "1";
 const isColor = (key) => key.endsWith("Color");
 
 /**
+ * `encodeURIComponent`, but with non-ASCII left as raw UTF-8.
+ *
+ * An emoji is 12 characters percent-encoded and 4 bytes raw, and every byte of
+ * the link is a byte of the QR code. Only runs of escapes for bytes 0x80–0xFF
+ * are undone, so `~ = % # |`, spaces and newlines stay escaped. Browsers accept
+ * raw non-ASCII after the `#`, and `decodeURIComponent` returns it unchanged, so
+ * links already sent with escapes still open.
+ */
+function escapeAscii(s) {
+  return encodeURIComponent(s).replace(/(?:%[89A-F][0-9A-F])+/g, (m) => {
+    try { return decodeURIComponent(m); } catch { return m; }
+  });
+}
+
+/**
  * Compare a design value with its default.
  *
  * `icons` is the only object in the config, so JSON is the whole comparison:
@@ -38,7 +53,7 @@ function isDefault(key, v) {
 function encodeValue(key, v) {
   if (key === "icons") {
     const slots = cleanIcons(v);
-    return ICON_SIDES.map((s) => encodeURIComponent(slots[s])).join("|");
+    return ICON_SIDES.map((s) => escapeAscii(slots[s])).join("|");
   }
   if (typeof v === "boolean") return v ? "1" : "0";
   if (typeof v === "number") return String(v);
@@ -48,7 +63,7 @@ function encodeValue(key, v) {
   // `~` separates fields and `encodeURIComponent` leaves it alone, so it is the
   // one character that has to be escaped by hand. Everything else a text field
   // can hold (newline, emoji, `=` and `%`) is already escaped by that call.
-  return encodeURIComponent(v).replace(/~/g, "%7E");
+  return escapeAscii(v).replace(/~/g, "%7E");
 }
 
 /**
