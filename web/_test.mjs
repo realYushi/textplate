@@ -206,12 +206,27 @@ for (const [name, cfg] of Object.entries(cases)) {
   if (!(top.plateH > plain.plateH + 2)) problems.push(`top lug did not extend the plate in Y (${plain.plateH} -> ${top.plateH})`);
   const right = core.buildModel({ ring: true, ringSide: "right" }, font, { emojiFont }).info;
   if (!(right.plateW > plain.plateW - 0.01)) problems.push(`right lug did not extend the plate in X`);
+  // 4. the lug hangs off the WORDS, not off whatever else is in the footprint.
+  //    Centring it on the whole relief let an icon on one side drag the lug off
+  //    centre in the other direction: a heart on the left moved a top lug 6 mm
+  //    left, a sparkle on top lifted a side lug 6 mm. That is invisible in the
+  //    numbers and obvious in the hand, so pin the axis here.
+  const words = core.bounds(core.buildModel({ text: "Marisa" }, font, { emojiFont }).parts.find((p) => p.name === "text").polys);
+  const wordsCx = (words.x0 + words.x1) / 2, wordsCy = (words.y0 + words.y1) / 2;
+  const topWithHeart = core.buildModel({ text: "Marisa", ringSide: "top", icons: { left: "♥" } }, font, { emojiFont }).info;
+  const leftWithSparkle = core.buildModel({ text: "Marisa", ringSide: "left", icons: { top: "✨" } }, font, { emojiFont }).info;
+  if (Math.abs(topWithHeart.hole.cx - wordsCx) > 0.3) {
+    problems.push(`a left icon moved the top lug ${(topWithHeart.hole.cx - wordsCx).toFixed(2)} mm off the words`);
+  }
+  if (Math.abs(leftWithSparkle.hole.cy - wordsCy) > 0.3) {
+    problems.push(`a top icon moved the side lug ${(leftWithSparkle.hole.cy - wordsCy).toFixed(2)} mm off the words`);
+  }
 
   if (problems.length) {
     failures++;
     console.log("FAIL  keyring ear        " + problems.join("; "));
   } else {
-    console.log("PASS  keyring ear        attached and symmetric on all 3 sides x 3 styles");
+    console.log("PASS  keyring ear        attached and symmetric on all 3 sides x 3 styles, and hung off the words");
   }
 }
 

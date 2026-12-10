@@ -1245,12 +1245,28 @@ function buildOnce(cfg, font, opts = {}) {
     const rOut = c.ringHole / 2 + c.ringWall;
     const off = c.outline + rOut - 1.2;
     const b = bounds(relief);
+    const tb = bounds(textPolys);
     let cx, cy;
-    if (c.ringSide === "left") { cx = b.x0 - off; cy = (b.y0 + b.y1) / 2; }
-    else if (c.ringSide === "right") { cx = b.x1 + off; cy = (b.y0 + b.y1) / 2; }
-    else if (c.ringSide === "top") { cx = (b.x0 + b.x1) / 2; cy = b.y1 + off; }
+    // The lug sits against the TEXT, not against the whole relief. `relief`
+    // includes the icons, so centring on it let an icon on one side drag the lug
+    // off centre in the other direction: a heart on the left moved a top lug
+    // 6.9 mm left of the words, and a sparkle on top lifted a side lug 6 mm.
+    // Only the outward offset comes from `b`, which is what makes the lug clear
+    // an icon band on its own side.
+    if (c.ringSide === "left") { cx = b.x0 - off; cy = (tb.y0 + tb.y1) / 2; }
+    else if (c.ringSide === "right") { cx = b.x1 + off; cy = (tb.y0 + tb.y1) / 2; }
+    else if (c.ringSide === "top") { cx = (tb.x0 + tb.x1) / 2; cy = b.y1 + off; }
     else throw new Error(`bad ringSide ${c.ringSide}`);
     [ear, hole] = makeEar(c, cx, cy, rOut, c.ringSide);
+    // Two shapes fighting for one edge is a design mistake, not a geometry
+    // error: the plate still builds, it just looks crowded. Only the top and
+    // bottom count, because side lugs sit BESIDE the icon band (their centre is
+    // pushed outside it) while a top lug has nowhere to go but above the icon,
+    // so the two stack up the middle of the piece.
+    if (c.ringSide === "top" || c.ringSide === "bottom") {
+      const beside = iconText(iconSlots(c)[c.ringSide]);
+      if (beside) warn.push(`the keyring and the ${beside} icon share the ${c.ringSide} edge — move one of them`);
+    }
   }
 
   // ---- plate
@@ -1294,6 +1310,11 @@ function buildOnce(cfg, font, opts = {}) {
     base = offset(offset(reliefForPlate, total), -smooth);
   }
   if (!base.length) throw new Error("base plate came out empty (outline too small?)");
+  // The lug is unioned after the closing pass above, so the corner where its
+  // skirt leaves the plate stays a concave step. Filleting it by growing and
+  // shrinking the base by the same radius was tried and reverted: a shrink that
+  // deep drops any feature narrower than twice the radius, and 19 of 25 shapes
+  // in `_test.mjs` came out with unpaired edges.
   if (ear) base = boolOp(base, ear, "union");
   if (hole) {
     const before = base.length;
