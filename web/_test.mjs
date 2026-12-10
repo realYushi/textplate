@@ -541,11 +541,20 @@ for (const [name, cfg] of Object.entries(cases)) {
     if (k === "icons") return [k, { left: "paw", right: "note", top: "smile", bottom: "lightning" }];
     if (typeof v === "boolean") return [k, !v];
     if (typeof v === "number") return [k, v + 1];
+    if (k.endsWith("Color")) return [k, v === "#FFFFFF" ? "#123456" : "#ABCDEF"];
     if (typeof v === "string") return [k, v + "x"];
     return [k, v];
   }));
-  const round = (cfg) => mergeCfg(decodeShare(encodeShare(cfg)));
-  if (JSON.stringify(round(everything)) !== JSON.stringify(mergeCfg(everything))) {
+  // A colour is three bytes, so its capitalisation is the one thing a packed
+  // payload cannot carry. Compare colours case-folded; everything else has to
+  // come back exactly.
+  const fold = (cfg) => {
+    const o = { ...cfg };
+    for (const k of Object.keys(o)) if (k.endsWith("Color")) o[k] = String(o[k]).toUpperCase();
+    return o;
+  };
+  const round = (cfg) => fold(mergeCfg(decodeShare(encodeShare(cfg))));
+  if (JSON.stringify(round(everything)) !== JSON.stringify(fold(mergeCfg(everything)))) {
     problems.push("a design with every field changed did not survive the round trip");
   }
 
@@ -559,15 +568,17 @@ for (const [name, cfg] of Object.entries(cases)) {
     targetWidth: 42.5,
     curveDeg: -12,
   });
-  if (JSON.stringify(round(nasty)) !== JSON.stringify(nasty)) {
+  if (JSON.stringify(round(nasty)) !== JSON.stringify(fold(nasty))) {
     problems.push(`awkward text did not survive: ${JSON.stringify(decodeShare(encodeShare(nasty)).text)}`);
   }
-  // Emoji ride as raw UTF-8 (4 bytes, not 12), separators stay escaped, and a
-  // link sent before that change, with every byte escaped, still opens.
+  // The body is base64url, so the design's own text and the field names must not
+  // appear in it. That is what packing the payload is for.
   const emo = mergeCfg({ ...core.DEFAULTS, text: "Alice 🎒\nRoom~12", icons: { left: "", right: "💙", top: "", bottom: "" } });
   const emoPayload = encodeShare(emo);
-  if (!emoPayload.includes("🎒") || !emoPayload.includes("💙")) problems.push(`emoji were escaped: ${emoPayload}`);
-  if (/[\s#]|~12/.test(emoPayload.split("~").slice(1).join(""))) problems.push(`a separator leaked unescaped: ${emoPayload}`);
+  if (!/^2[A-Za-z0-9_-]*$/.test(emoPayload)) problems.push(`the payload is not plain base64url: ${emoPayload}`);
+  if (/Alice|Room|text=|icons=/i.test(emoPayload)) problems.push(`the payload still reads as a design: ${emoPayload}`);
+  // A link in the readable format this build replaced must still open: it was
+  // sent before the change and cannot be reissued.
   const legacy = "1~text=Alice%20%F0%9F%8E%92%0ARoom%7E12~icons=|%F0%9F%92%99||";
   if (JSON.stringify(mergeCfg(decodeShare(legacy))) !== JSON.stringify(emo)) problems.push("an escaped (older) link no longer opens");
   const viaHash = new URL(`${SHARE_BASE}#d=${emoPayload}`).hash.slice(3);
@@ -588,12 +599,15 @@ for (const [name, cfg] of Object.entries(cases)) {
 
   // An untouched design still needs a payload, or the link would send nothing
   // and the reader would open their OWN saved design instead.
-  if (encodeShare(core.DEFAULTS) !== "1") problems.push("the default design has no version");
+  if (encodeShare(core.DEFAULTS) !== "2") problems.push("the default design has no version");
   let refused = false;
-  try { decodeShare("2~text=x"); } catch { refused = true; }
+  try { decodeShare("9qZeCide"); } catch { refused = true; }
   if (!refused) problems.push("a payload from an unknown format was accepted");
+  let garbled = false;
+  try { decodeShare("2qZe~Cide"); } catch { garbled = true; }
+  if (!garbled) problems.push("a payload with a bad character was accepted");
 
-  // Size budget. A realistic keychain measured 118 characters and 45 modules;
+  // Size budget. A realistic keychain measures 76 characters and 33 modules;
   // past ~61 modules a screenshot through a chat app starts to lose modules, so
   // a change that doubles the payload has to fail here rather than in a remark.
   const real = mergeCfg({

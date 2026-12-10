@@ -324,10 +324,32 @@ says so in the status line.
 **Share** turns the current design into a link and draws the link as a QR code.
 The design rides in the URL fragment (`#d=…`), so it is never sent to a server,
 it works from any static host, and opening the link anywhere reproduces the
-keychain exactly. A realistic name is a 120-character link, which is a 45-module
-code — about a third of a phone screen — and it still scans after being resized
-to 360 px and re-encoded as a 55 % JPEG, which is what a chat app does to a
-screenshot.
+keychain exactly. A realistic name is a 76-character link, which is a 33-module
+code — about a quarter of a phone screen — and it still scans after being
+resized to 360 px and re-encoded as a 55 % JPEG, which is what a chat app does
+to a screenshot.
+
+### What the link holds
+
+`share.js` packs the design into bytes and then scrambles them, so the fragment
+is base64url rather than `text=Marisa~baseColor=1B4EA0`. Only fields that differ
+from the defaults are written, each as its index and its value: numbers in
+thousandths, a filament colour in three bytes, text as length-prefixed UTF-8. A
+name is a 42-character link, a fully specified design about 150, against 44 and
+282 for the readable form this replaced.
+
+This is obfuscation, not encryption. The scramble seed ships in the page, so
+anyone who reads the source can decode a link. What it buys is that a link does
+not read as a design when it is pasted into a chat, and that editing it by hand
+is no longer the obvious thing to try. It also made links shorter, which is what
+keeps a busy design inside one scannable QR code.
+
+Two rules keep old links opening. The field order in `FIELDS` is append-only,
+because a link stores an index, so inserting a name would silently re-mean every
+index after it. And a payload carrying an index this build does not know stops
+there and keeps what it already read — fields are written in index order, so
+whatever follows was added later. Links in the readable `1~…` format are still
+read: they were sent before this build and cannot be reissued.
 
 This exists because of one specific failure. When the app is opened from a
 Facebook, Messenger or Instagram link it runs inside that app's own browser,
