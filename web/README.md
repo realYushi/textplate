@@ -68,11 +68,23 @@ they are placement, and per-slot sizes would be four numbers nobody tunes
 together. A tile with a small dot in its corner is a shape in use on a side you
 are not currently aiming at.
 
-A **shuffle** button sits at the end of the slot row. One press rolls a new
-shape into every filled side and into the aimed one, so a four-icon keychain
-re-rolls as a set and keeps its shape while a first press on an empty design
-still does something. It draws from the same 40 tiles, so it cannot land on a
-shape that fails to print.
+A **roll** button sits at the end of the slot row. One press replaces the 40
+tiles with 40 different shapes, drawn on the spot from the emoji font the model
+prints from, so there is no second curated list to keep in sync. It is the
+answer to "something else" that a hand-picked grid cannot give.
+
+A rolled tile is the same geometry as a baked one — shaped by `makeIcon`, turned
+into a 0..100 path — and it is admitted by the same test the baked grid was
+generated with: it must clear the 0.45 mm thin-feature probe at the default
+icon size, or it would put a warning in the panel the moment it was clicked. Two
+more filters keep the grid free of shapes that are not shapes: single
+pictographic codepoints only (no skin-tone modifiers, no half flags, no keycap
+bases), and the font must be able to draw it at all. Aimed at your own shape
+instead? The emoji field under the grid takes any glyph, printed or not.
+
+A roll costs ~0.2–0.6 s of shaping and probing, once, behind an explicit press.
+It replaced a version that re-rolled only the four placed icons — the shaped
+keychain stays put while the palette changes, which is the thing being chosen.
 
 The palette is 40 baked outlines in 5 themed rows (faces, symbols, animals,
 things, nature), not a grid of emoji characters. That distinction is the whole
@@ -171,12 +183,14 @@ slightly higher ambient so the underside of the plate does not go flat.
 ## Features
 
 - **Text** — up to N lines, per-line size, tracking, line gap, left/center/right
-  alignment, uppercase, and arched text (curve slider, ±150°). The curve bends
-  the whole band, icons included: an icon is placed beside the flat word and
-  then taken onto the same arc, so it stays attached to the end it belongs to.
-  The box starts
-  with a two-line example that includes an emoji (`Happy / Birthday 🎂`), since
-  nothing else shows that either is allowed.
+  alignment, and uppercase. The box starts with a two-line example that includes
+  an emoji (`Happy / Birthday 🎂`), since nothing else shows that either is
+  allowed.
+- **No curve.** The app used to bend the whole band on an arc, icons included.
+  It bent the letters well and left the plate lumpy wherever an icon sat, and a
+  badge arch was not worth that, so the control is gone and a stored or imported
+  `curveDeg` is flattened to 0 on load. The model still curves (the CLI has the
+  flag and the geometry is tested); this build just never asks for it.
 - **Fonts** — 21 bundled display faces (Titan One, Luckiest Guy, Alfa Slab One,
   Archivo Black, Bowlby One, Lilita One, DynaPuff, Fredoka, Bubblegum Sans,
   Chewy, Bangers, Bakbak One, Bungee, Ranchers, Righteous, Chango, Sigmar One,

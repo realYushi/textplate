@@ -98,6 +98,12 @@ function migrateCfg(saved, out) {
   // for one size would come back with two different ones.
   if (saved && saved.sizeAuto) out.sizeLine2 = out.sizeLine1;
   delete out.sizeAuto;
+  // The curve control is gone from the browser app — it bent the letters but
+  // left the plate lumpy wherever an icon sat, and a badge arch was not worth
+  // that. A stored or imported curve is flattened here so a reopened design
+  // cannot carry a shape nothing on screen explains. The CLI still curves: the
+  // model keeps the feature, this build just never asks for it.
+  if (saved && saved.curveDeg) out.curveDeg = 0;
   return out;
 }
 

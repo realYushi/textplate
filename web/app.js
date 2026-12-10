@@ -17,6 +17,7 @@ import {
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, iconIsWord, hasEmoji,
   iconSlots, cleanIcons, hasIcons, ICON_SIDES,
   PLACEHOLDER_TEXT, autoFit, toPython,
+  makeIcon, offset, simplifyPolys, flattenGroups, bounds,
 } from "./core.js";
 import { parseCfg, persistCfg, restoreCfg } from "./config.js";
 import { readShareHash, shareUrl } from "./share.js";
@@ -536,11 +537,21 @@ const bindText = (id, key) => {
  * then it may as well be the outline the model uses, which is what makes them
  * cheap: no emoji font is loaded until the build needs it.
  */
+/**
+ * The tiles on offer, and the art for every shape that has ever been on offer.
+ *
+ * `palette` is what the grid draws; a roll replaces it wholesale. `tileArt` is
+ * kept separately so a slot holding a shape from an earlier roll still paints
+ * its outline instead of dropping back to a bare emoji character.
+ */
+let palette = ICON_GROUPS;
+const tileArt = new Map();
+
 function buildIconPicker() {
   const wrap = $("iconpick");
   if (!wrap) return;
   wrap.innerHTML = "";
-  for (const group of ICON_GROUPS) {
+  for (const group of palette) {
     const row = document.createElement("div");
     row.className = "iconrow";
     row.setAttribute("role", "group");
@@ -553,6 +564,7 @@ function buildIconPicker() {
       b.title = item.label;
       b.setAttribute("aria-label", item.label);
       b.setAttribute("aria-pressed", "false");
+      tileArt.set(item.icon, item.d);
       // path data is generated from the font, not user input
       b.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${item.d}"/></svg>`;
       b.onclick = () => {
@@ -646,37 +658,91 @@ function setSlot(side, value) {
 }
 
 /**
- * Roll new shapes into the icons.
+ * Roll 40 different shapes into the palette.
  *
- * Every side that already carries a shape gets a different one, so a four-icon
- * keychain re-rolls as a set and keeps its shape. The side being aimed at is
- * always included, empty or not: a button pressed while pointing at the right
- * side that leaves the right side empty reads as broken, and aiming is how the
- * rest of this section already says where a shape goes.
+ * The grid ships with 40 hand-picked, named tiles, and this is the answer to
+ * "show me something else": instead of a curated second list to maintain, it
+ * draws from the emoji font the model already prints from. Each candidate is
+ * shaped, probed and turned into a tile path here, so a rolled tile is the same
+ * geometry as a baked one — the only difference is that the initial 40 can be
+ * painted before the 0.9 MB face is inflated and these cannot.
  *
- * Tiles rather than arbitrary emoji: the shuffle can only land on a shape that
- * is known to print, which is the promise the baked grid already makes.
+ * Filtered three ways: single pictographic codepoints (a roll must not land on a
+ * skin-tone modifier or half a ZWJ family), shapes the font can actually draw,
+ * and shapes that clear the same 0.45 mm thin-feature probe the baked grid was
+ * generated with. The last one is what keeps every tile printable at the
+ * default icon size, which is the grid's whole promise.
  */
-function shuffleIcons() {
-  const pool = ICON_GROUPS.flatMap((g) => g.items.map((it) => it.icon));
-  const slots = iconSlots(cfg);
-  const sides = [...new Set([...ICON_SIDES.filter((s) => slots[s]), iconAim])];
-  const next = { ...slots };
-  const taken = new Set();
-  for (const side of sides) {
-    let pick = pool[Math.floor(Math.random() * pool.length)];
-    // Four sides showing the same doodle is not a shuffle. The pool is 40, so a
-    // dozen retries all but always finds a free one; after that, whatever comes
-    // up wins over looping forever.
-    for (let i = 0; i < 12 && taken.has(pick); i++) {
-      pick = pool[Math.floor(Math.random() * pool.length)];
-    }
-    taken.add(pick);
-    next[side] = pick;
+async function rollPalette() {
+  if (!emojiFont) {
+    emojiFont = await loadFont(EMOJI_FONT);
+    ICONS._font = emojiFont;
   }
-  cfg.icons = cleanIcons(next);
-  syncIconPick();              // repaints the slots, the tiles and the field
-  scheduleBuild(false, 0);
+  const pool = emojiPool();
+  if (!pool.length) return;
+  const picked = [];
+  const seen = new Set();
+  // A bounded number of attempts: the pool is ~1400 and most candidates pass,
+  // so this only runs to the end if something is badly wrong. A roll that
+  // silently returns 12 tiles would look like a bug, so the loop stops at 40.
+  for (let tries = 0; tries < pool.length * 2 && picked.length < 40; tries++) {
+    const ch = pool[(Math.random() * pool.length) | 0];
+    if (seen.has(ch)) continue;
+    seen.add(ch);
+    let tile;
+    try {
+      // Simplified first, then probed: the tile only ever appears at 16 px, and
+      // the probe is the expensive half of this loop (Clipper, not shaping). At
+      // 0.044 mm the tolerance can only make a marginal shape look thinner than
+      // it is, so this rejects a few tiles it could have kept — the direction
+      // that keeps the promise that nothing in the grid warns when clicked.
+      tile = simplifyPolys(makeIcon(ch, 11, emojiFont), 0.044);
+    } catch { continue; }
+    if (!offset(tile, -0.225).length) continue;   // would warn the moment it is clicked
+    picked.push({ icon: ch, label: ch, d: tilePath(tile) });
+  }
+  if (picked.length < 8) return;                 // keep the old grid rather than a stub
+  palette = [{ name: "Shapes", items: picked }];
+  buildIconPicker();
+  syncIconPick();
+}
+
+/** The pool a roll draws from, enumerated from the emoji font once. */
+let poolCache = null;
+function emojiPool() {
+  if (poolCache) return poolCache;
+  const out = [];
+  if (emojiFont) {
+    for (let i = 0; i < emojiFont.glyphs.length; i++) {
+      const g = emojiFont.glyphs.get(i);
+      if (g.unicode === undefined || g.unicode < 0x2000) continue;
+      const ch = String.fromCodePoint(g.unicode);
+      // One pictographic character, nothing else: a combining sequence would
+      // draw its parts individually in a tile.
+      if (!SINGLE_PICTOGRAPH.test(ch)) continue;
+      // Regional indicators (🇦..🇿) are halves of a flag, skin-tone modifiers
+      // tint whatever follows them, and the keycap bases (0-9, #, *) are only
+      // shapes with a combining mark on top: on their own all three draw as a
+      // stray letter or an empty swatch in a tile.
+      if (g.unicode >= 0x1f1e6 && g.unicode <= 0x1f1ff) continue;
+      if (g.unicode >= 0x1f3fb && g.unicode <= 0x1f3ff) continue;   // skin tones
+      if (/^[0-9#*]$/.test(ch)) continue;
+      out.push(ch);
+    }
+  }
+  poolCache = out;
+  return out;
+}
+const SINGLE_PICTOGRAPH = /^[\p{Extended_Pictographic}\p{Emoji_Presentation}]$/u;
+
+/** Normalised path data for one tile, in the same 0..100 box the baked grid uses. */
+function tilePath(polys) {
+  const bb = bounds(polys);
+  const s = 100 / Math.max(bb.w, bb.h, 1e-9);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return flattenGroups(polys)
+    .map((ring) => "M" + ring.map(([x, y]) => `${r1((x - bb.x0) * s)} ${r1((bb.y1 - y) * s)}`).join("L") + "Z")
+    .join("");
 }
 
 /** Draw one side's slot box: glyph or placeholder, name, and the clear button. */
@@ -769,10 +835,8 @@ function syncIconSlots() {
 function iconPath(icon) {
   const glyph = iconText(icon);
   if (!glyph) return "";
-  for (const group of ICON_GROUPS) {
-    for (const item of group.items) {
-      if (sameGlyph(item.icon, glyph)) return item.d;
-    }
+  for (const [art, d] of tileArt) {
+    if (sameGlyph(art, glyph)) return d;
   }
   return "";
 }
@@ -1190,7 +1254,6 @@ const initUI = () => {
   bindRange("sizeLine2", "sizeLine2", (v) => v.toFixed(2) + " mm");
   bindRange("lineGap", "lineGap", (v) => v.toFixed(1) + " mm");
   bindRange("letterSpacing", "letterSpacing", (v) => v.toFixed(2) + " mm");
-  bindRange("curveDeg", "curveDeg", (v) => v.toFixed(0) + "°");
   bindSeg("align", "align");
   bindCheck("uppercase", "uppercase");
 
@@ -1204,7 +1267,15 @@ const initUI = () => {
   iconAim = ICON_SIDES.find((s) => iconSlots(cfg)[s]) || "left";
   buildIconPicker();
   const shuffleButton = $("btnShuffle");
-  if (shuffleButton) shuffleButton.onclick = shuffleIcons;
+  if (shuffleButton) {
+    shuffleButton.onclick = () => {
+      // Synchronous work behind an explicit press: the grid repaints when it is
+      // done, and the busy flag is what tells a screen reader it happened.
+      if (shuffleButton.dataset.busy) return;
+      shuffleButton.dataset.busy = "1";
+      rollPalette().finally(() => { delete shuffleButton.dataset.busy; });
+    };
+  }
   if (iconText_) {
     // The field edits whichever side is aimed at, so it is repainted by
     // syncIconPick rather than seeded once here.

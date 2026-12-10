@@ -111,9 +111,6 @@
             <input type="range" id="letterSpacing" min="-1.5" max="4" step="0.05" value="0">
           </label>
         </div>
-        <label class="row"><span>Curve <em id="curveDegv"></em></span>
-          <input type="range" id="curveDeg" min="-150" max="150" step="5" value="0">
-        </label>
         <label class="row"><span>Align</span>
           <div class="seg" id="align">
             <button data-v="left">Left</button>
@@ -135,12 +132,12 @@
         <summary>Icons <em id="iconname"></em></summary>
         <div class="iconhead">
           <div class="iconslots" id="iconslots" role="group" aria-label="Icon sides"></div>
-          <!-- One tap for a different drawing of the same design: it rolls new
-               shapes into the sides that are already filled, so the shape of
-               the keychain is what stays. -->
+        <!-- One tap for 40 different shapes: the grid ships with a named,
+             hand-picked set, and the answer to "something else" is the emoji
+             font itself rather than a second list to keep. -->
           <button type="button" class="shuffle" id="btnShuffle"
-                  title="New random shapes for the icons"
-                  aria-label="Shuffle the icons">
+                  title="Show 40 different shapes"
+                  aria-label="Show a different set of shapes">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/>
