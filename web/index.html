@@ -42,38 +42,33 @@
         <img src="logo.png" alt="" width="24" height="24">
         <b>TextPlate</b>
       </div>
-      <div class="modeseg" id="uimode" role="group" aria-label="Interface detail">
-        <button data-v="simple" class="on">Simple</button>
-        <button data-v="adv">Advanced</button>
-      </div>
+      <!-- The export and Share move in here when the layout stacks, because a
+           phone has no room for the bar. Empty on a wide screen, where both
+           stay in the bar. -->
       <button id="btnTheme" class="theme" title="Light / dark (T)" aria-label="Toggle theme"></button>
-    </div>
-
-    <!-- WAI-ARIA tab pattern: these are three views of one panel, so they get
-         the roles, the roving tabindex and the arrow-key handling an assistive
-         technology user expects. Without it they are three anonymous buttons. -->
-    <div class="tabs" id="tabs" role="tablist" aria-label="Settings">
-      <button class="on" data-page="text" role="tab" id="tab-text"
-              aria-controls="page-text" aria-selected="true">Text</button>
-      <button data-page="style" role="tab" id="tab-style"
-              aria-controls="page-style" aria-selected="false" tabindex="-1">Style</button>
-      <button data-page="ring" role="tab" id="tab-ring"
-              aria-controls="page-ring" aria-selected="false" tabindex="-1">Ring</button>
+      <div class="acts" id="brandActs"></div>
     </div>
 
     <div class="scroll">
-      <!-- ---------------- text ---------------- -->
-      <div class="page on" id="page-text" role="tabpanel" aria-labelledby="tab-text">
-        <label class="row"><span>Text <em>↵ new line · ⌘↵ apply</em></span>
-          <!-- Seeded with a two-line example, emoji included. A single word
-               default taught only that the box takes a word: two lines, an
-               emoji in the text and the line-break key were all discoverable
-               only by guessing. -->
-          <textarea id="text" spellcheck="false" rows="3"
+      <!-- One scroll of foldable sections, not two levels and three tabs.
+           Every control is here; the only thing that hides is a section the
+           reader folds shut, and that choice is remembered.
+
+           Native <details> on purpose: the keyboard, the disclosure semantics
+           and the announced expanded state are the browser's job, and a hand
+           rolled accordion has to re-earn all three. -->
+      <details class="sec" data-sec="text" open>
+        <summary>Text <em>↵ new line · ⌘↵ apply</em></summary>
+        <!-- Seeded with a two-line example, emoji included. A single word
+             default taught only that the box takes a word: two lines, an
+             emoji in the text and the line-break key were all discoverable
+             only by guessing. -->
+        <div class="row block">
+          <textarea id="text" spellcheck="false" rows="3" aria-label="Text"
                     autocomplete="off" autocorrect="off" autocapitalize="off"
                     enterkeyhint="enter"
                     placeholder="Happy&#10;Birthday 🎂"></textarea>
-        </label>
+        </div>
         <!-- Says only what the header does not already say. The example itself
              (two lines, an emoji) is the real teacher, both as the seeded value
              and as the placeholder once the box is cleared. -->
@@ -101,11 +96,14 @@
         <label class="row"><span>Size <em id="sizeLine1v"></em></span>
           <input type="range" id="sizeLine1" min="3" max="26" step="0.25" value="8">
         </label>
-        <label class="row" id="size2row" data-adv><span>Size, line 2+ <em id="sizeLine2v"></em></span>
+      </details>
+
+      <details class="sec" data-sec="spacing">
+        <summary>Spacing</summary>
+        <label class="row" id="size2row"><span>Size, line 2+ <em id="sizeLine2v"></em></span>
           <input type="range" id="sizeLine2" min="3" max="26" step="0.25" value="6">
         </label>
-
-        <div class="row2" data-adv>
+        <div class="row2">
           <label class="row"><span>Line gap <em id="lineGapv"></em></span>
             <input type="range" id="lineGap" min="0" max="4" step="0.1" value="1">
           </label>
@@ -113,37 +111,34 @@
             <input type="range" id="letterSpacing" min="-1.5" max="4" step="0.05" value="0">
           </label>
         </div>
-
-        <label class="row" data-adv><span>Curve <em id="curveDegv"></em></span>
+        <label class="row"><span>Curve <em id="curveDegv"></em></span>
           <input type="range" id="curveDeg" min="-150" max="150" step="5" value="0">
         </label>
-
-        <label class="row" data-adv><span>Align</span>
+        <label class="row"><span>Align</span>
           <div class="seg" id="align">
             <button data-v="left">Left</button>
             <button class="on" data-v="center">Center</button>
             <button data-v="right">Right</button>
           </div>
         </label>
-        <label class="chk" id="uppercasewrap" data-adv><input type="checkbox" id="uppercase"> UPPERCASE</label>
+        <label class="chk" id="uppercasewrap"><input type="checkbox" id="uppercase"> UPPERCASE</label>
+      </details>
 
-        <hr class="sep">
+      <details class="sec" data-sec="icons" open>
         <!-- Four slots AND a preset grid. A side holds whatever is in it, so
              "a heart on the left and a moon above" is one keychain; the grid
-             below fills whichever side is aimed at. The Advanced emoji field
-             still takes every one of the 3781 sequences the font can draw
-             (family emoji, flags, skin tones) for the cases 40 baked outlines
-             cannot anticipate. The grid and the field write the SAME side, so
-             there is never a question of where a tap goes. -->
-        <div class="row block">
-          <span>Icons <em id="iconname"></em></span>
-          <div class="iconslots" id="iconslots" role="group" aria-label="Icon sides"></div>
-        </div>
+             below fills whichever side is aimed at. The emoji field still
+             takes every one of the 3781 sequences the font can draw (family
+             emoji, flags, skin tones) for the cases 40 baked outlines cannot
+             anticipate. The grid and the field write the SAME side, so there
+             is never a question of where a tap goes. -->
+        <summary>Icons <em id="iconname"></em></summary>
+        <div class="iconslots" id="iconslots" role="group" aria-label="Icon sides"></div>
         <div class="iconpick" id="iconpick" role="group" aria-label="Icon presets"></div>
         <p class="note">
-          Click a side, then a shape. Any of the four can be left empty. Something else? Paste any emoji in Advanced — a family and a flag work too, or <a href="https://getemoji.com/" target="_blank" rel="noopener noreferrer">browse getemoji</a>.
+          Click a side, then a shape. Any of the four can be left empty. Something else? Paste any emoji below — a family and a flag work too, or <a href="https://getemoji.com/" target="_blank" rel="noopener noreferrer">browse getemoji</a>.
         </p>
-        <div id="iconopts" data-adv>
+        <div id="iconopts">
           <div class="row2">
             <label class="row"><span>Icon size <em id="iconSizev"></em></span>
               <input type="range" id="iconSize" min="4" max="30" step="0.5" value="11">
@@ -155,23 +150,22 @@
             </label>
           </div>
         </div>
-      </div>
+      </details>
 
-      <!-- ---------------- style ---------------- -->
-      <hr class="sep">
-      <div class="page" id="page-style" role="tabpanel" aria-labelledby="tab-style">
-        <label class="row"><span>Build</span>
+      <details class="sec" data-sec="build" open>
+        <summary>Build</summary>
+        <div class="row block">
           <div class="seg" id="mode">
             <button data-v="raised" class="on">Raised</button>
             <button data-v="engraved">Engraved</button>
           </div>
-        </label>
+        </div>
         <p class="note" id="modehint"></p>
 
-        <label class="row" data-adv><span>Margin <em id="outlinev"></em></span>
+        <label class="row"><span>Margin <em id="outlinev"></em></span>
           <input type="range" id="outline" min="0.6" max="8" step="0.1" value="2">
         </label>
-        <div class="row2" data-adv>
+        <div class="row2">
           <label class="row"><span>Plate height <em id="baseHeightv"></em></span>
             <input type="range" id="baseHeight" min="1" max="8" step="0.1" value="3">
           </label>
@@ -179,23 +173,23 @@
             <input type="range" id="raiseHeight" min="0.4" max="4" step="0.1" value="0.8">
           </label>
         </div>
-        <label class="chk" id="inlaywrap" data-adv><input type="checkbox" id="inlay"> Inlay colour in the engraving</label>
-        <label class="row" data-adv><span>Max width <em id="maxWidthv"></em></span>
+        <label class="chk" id="inlaywrap"><input type="checkbox" id="inlay"> Inlay colour in the engraving</label>
+        <label class="row"><span>Max width <em id="maxWidthv"></em></span>
           <input type="range" id="maxWidth" min="0" max="160" step="2" value="0">
         </label>
+      </details>
 
-        <hr class="divider">
-        <div class="row"><span>Colours <em>tap to set</em></span></div>
+      <details class="sec" data-sec="colours" open>
+        <summary>Colours <em>tap to set</em></summary>
         <div class="swatches">
           <div class="swrow" data-role="baseColor"><span>plate</span><div class="sw"></div></div>
           <div class="swrow" data-role="textColor"><span>text</span><div class="sw"></div></div>
           <div class="swrow" data-role="iconColor"><span>icon</span><div class="sw"></div></div>
         </div>
-      </div>
+      </details>
 
-      <!-- ---------------- ring ---------------- -->
-      <hr class="sep">
-      <div class="page" id="page-ring" role="tabpanel" aria-labelledby="tab-ring">
+      <details class="sec" data-sec="ring" open>
+        <summary>Hang tab</summary>
         <label class="chk on" id="ringwrap"><input type="checkbox" id="ring" checked> Keyring tab</label>
         <!-- On by default: "make it bigger" should mean the whole thing. Turning
              it off pins the hole, which is what you want when the ring you own
@@ -217,7 +211,7 @@
             </select>
           </label>
         </div>
-        <div class="row2" data-adv>
+        <div class="row2">
           <label class="row"><span>Hole Ø <em id="ringHolev"></em></span>
             <input type="range" id="ringHole" min="2" max="10" step="0.25" value="4">
           </label>
@@ -225,32 +219,38 @@
             <input type="range" id="ringWall" min="1" max="6" step="0.25" value="2.4">
           </label>
         </div>
+      </details>
 
-        <!-- The whole magnet block hides together. Marking only the checkbox
-             left its radius/depth/count/spacing sliders and the explanatory
-             note visible in simple mode with nothing to switch them on. -->
-        <div data-adv>
-          <hr class="divider">
-          <label class="chk" id="magnetwrap"><input type="checkbox" id="magnet"> Magnet pockets (underside)</label>
-          <p class="note">Blind holes, so the part stays watertight — glue in Ø6×2 magnets.</p>
-          <div class="row2">
-            <label class="row"><span>Magnet Ø <em id="magnetDiameterv"></em></span>
-              <input type="range" id="magnetDiameter" min="3" max="12" step="0.5" value="6">
-            </label>
-            <label class="row"><span>Depth <em id="magnetDepthv"></em></span>
-              <input type="range" id="magnetDepth" min="0.6" max="4" step="0.1" value="2">
-            </label>
-          </div>
-          <div class="row2">
-            <label class="row"><span>Count</span>
-              <input type="number" id="magnetCount" min="1" max="6" step="1" value="1">
-            </label>
-            <label class="row"><span>Spacing <em id="magnetSpacingv"></em></span>
-              <input type="range" id="magnetSpacing" min="6" max="60" step="1" value="20">
-            </label>
-          </div>
+      <details class="sec" data-sec="magnets">
+        <summary>Magnets</summary>
+        <label class="chk" id="magnetwrap"><input type="checkbox" id="magnet"> Magnet pockets (underside)</label>
+        <p class="note">Blind holes, so the part stays watertight — glue in Ø6×2 magnets.</p>
+        <div class="row2">
+          <label class="row"><span>Magnet Ø <em id="magnetDiameterv"></em></span>
+            <input type="range" id="magnetDiameter" min="3" max="12" step="0.5" value="6">
+          </label>
+          <label class="row"><span>Depth <em id="magnetDepthv"></em></span>
+            <input type="range" id="magnetDepth" min="0.6" max="4" step="0.1" value="2">
+          </label>
         </div>
-      </div>
+        <div class="row2">
+          <label class="row"><span>Count</span>
+            <input type="number" id="magnetCount" min="1" max="6" step="1" value="1">
+          </label>
+          <label class="row"><span>Spacing <em id="magnetSpacingv"></em></span>
+            <input type="range" id="magnetSpacing" min="6" max="60" step="1" value="20">
+          </label>
+        </div>
+      </details>
+
+      <!-- The other export formats and the config file live in the bar on a
+           wide screen and land here when it stacks: a phone hides that bar, and
+           a control nobody can reach is not a control. Hidden while empty. -->
+      <details class="sec" data-sec="files">
+        <summary>Files</summary>
+        <div class="filerow" id="fileRow"></div>
+      </details>
+
       <!-- End of the panel, not a strip under the canvas: the canvas is the
            product and this is small print, so it sits after the last setting.
            The beer button lives in the top bar beside the export, and moves
@@ -278,14 +278,13 @@
         <span class="stat" id="stat">loading…</span>
       </div>
       <div class="spacer"></div>
-      <!-- The other exports and config controls are visible in Advanced. -->
-      <button class="btn" id="btnStl" data-adv title="All parts merged, for slicers without multi-material 3MF">STL</button>
-      <button class="btn" id="btnObj" data-adv title="Colour groups, for Blender and PrusaSlicer">OBJ</button>
+      <button class="btn" id="btnStl" title="All parts merged, for slicers without multi-material 3MF">STL</button>
+      <button class="btn" id="btnObj" title="Colour groups, for Blender and PrusaSlicer">OBJ</button>
       <!-- The config file, not the mesh. Loading one restores every control, so
            a design made with the CLI (or saved here last week) reopens
            exactly; the CLI reads this file back with `textplate make --config`. -->
-      <button class="btn" id="btnCfgSave" data-adv title="Save this design as JSON the CLI can read">Save config</button>
-      <button class="btn" id="btnCfgLoad" data-adv title="Open a config written here or by the CLI">Load config</button>
+      <button class="btn" id="btnCfgSave" title="Save this design as JSON the CLI can read">Save config</button>
+      <button class="btn" id="btnCfgLoad" title="Open a config written here or by the CLI">Load config</button>
       <input type="file" id="cfgFile" accept=".json,application/json" hidden>
       <!-- Their button, drawn here instead of loaded from their CDN: their
            snippet pulls a stylesheet, a font and an image from
@@ -298,7 +297,8 @@
       </a>
       <!-- The way out of a browser that will not save the file: the design as a
            link, drawn as a QR because a screenshot of one survives a chat app.
-           Not Advanced-only — it is the second thing a stuck visitor needs. -->
+           Second thing a stuck visitor needs, so it sits in the bar and moves
+           to the brand row when the bar goes. -->
       <button class="btn" id="btnShare" title="Show this design as a QR code, to screenshot and send">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h5v5H1zM10 1h5v5h-5zM1 10h5v5H1z"/><path d="M9 9h2v2H9zM13 9h2v2h-2zM9 13h2v2H9zM13 13h2v2h-2z"/></svg>
         Share

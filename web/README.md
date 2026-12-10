@@ -36,21 +36,17 @@ the nine shared ones) has an alias to the closest printable glyph here. A name
 with no alias does not silently become its own letters — it prints them, and
 the warning bar says so.
 
-## Simple and Advanced
+## One panel, foldable sections
 
-The panel opens in **Simple**: text, font, size, an emoji, an icon, the build
-style, the four filaments and the keyring. That is enough for a finished
-keychain, and it is one scroll instead of three tabs.
+The panel is a single scroll of sections: Text, Spacing, Icons, Build, Colours,
+Hang tab, Magnets. Each header folds its section, a folded Icons header still
+names the side it is aimed at, and the fold state is remembered between visits.
 
-**Advanced** (the switch in the header) adds the controls that have a good
-default — per-line size, line gap, tracking, curve, align,
-uppercase, icon size, margin, plate and relief height, inlay, max
-width, and the magnet pockets. It splits the panel back into the Text / Style /
-Ring tabs.
-
-Simple is a view, not a reduced feature set: every value it hides keeps its
-meaning, keeps being applied, and comes back unchanged when you switch to
-Advanced. The choice is remembered between visits.
+This replaced a Simple/Advanced switch that hid the rows with a good default,
+plus three Text / Style / Ring tabs. Two ways to hide the same control meant the
+switch decided what a reader was allowed to see before they had looked at it,
+and the tabs decided it again inside the advanced half. Every control is now in
+one place and only the reader hides anything.
 
 ## Emoji and icons
 

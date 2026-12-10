@@ -89,36 +89,33 @@ async function loadFont(name, url = fontUrls[name]) {
 const cfg = restoreCfg();
 
 /**
- * Which level of the interface is showing.
+ * Which sections the reader has folded shut.
  *
- * "simple" is the same app with defaulted rows hidden, not a reduced feature
- * set: every value keeps its meaning and keeps working, and the advanced rows
- * come back exactly as configured. Stored separately from `cfg` because it is a
- * view preference, not part of the design.
+ * The panel used to have two levels, a Simple view that hid every row with a
+ * sensible default and an Advanced view with three tabs. Both are gone: every
+ * control is in one scroll and the section headers do the hiding, on request.
+ *
+ * Stored per section id rather than as one blob, so a section added later opens
+ * by default instead of inheriting somebody else's collapsed panel.
  */
-const UI_KEY = "textplate.ui";
-function readUiMode() {
-  try {
-    const v = localStorage.getItem(UI_KEY);
-    if (v === "adv" || v === "simple") return v;
-  } catch { /* private mode */ }
-  return "simple";
+const FOLD_KEY = "textplate.folds";
+function readFolds() {
+  try { return JSON.parse(localStorage.getItem(FOLD_KEY)) || {}; } catch { return {}; }
 }
-let uiMode = readUiMode();
+const folds = readFolds();
 
-function applyUiMode(mode, save = true) {
-  uiMode = mode === "adv" ? "adv" : "simple";
-  document.body.classList.toggle("adv", uiMode === "adv");
-  for (const b of $("uimode").children) {
-    const on = b.dataset.v === uiMode;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on ? "true" : "false");
+function applyFolds() {
+  for (const sec of document.querySelectorAll("details.sec[data-sec]")) {
+    const id = sec.dataset.sec;
+    if (typeof folds[id] === "boolean") sec.open = folds[id];
+    // `toggle` also fires for a programmatic change, so the guard is the event
+    // source, not a flag: a restore must never count as a choice.
+    sec.addEventListener("toggle", (e) => {
+      if (!e.isTrusted) return;
+      folds[id] = sec.open;
+      try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch { /* private mode */ }
+    });
   }
-  // The visible page changes, so the panel's scroll position is meaningless —
-  // and jumping to the top is what someone switching level expects.
-  const sc = document.querySelector(".scroll");
-  if (sc) sc.scrollTop = 0;
-  if (save) { try { localStorage.setItem(UI_KEY, uiMode); } catch { /* private mode */ } }
 }
 let font = null;
 let emojiFont = null;
@@ -1163,7 +1160,7 @@ const initUI = () => {
   bindSeg("align", "align");
   bindCheck("uppercase", "uppercase");
 
-  // The tiles, the four slots and the Advanced emoji field are three views of
+  // The tiles, the four slots and the emoji field are three views of
   // one thing: `cfg.icons`. A tile sets the aimed side, a slot's × clears one
   // side, and the field writes whichever side is aimed at.
   const iconText_ = $("icontext");
@@ -1211,44 +1208,8 @@ const initUI = () => {
   mc.addEventListener("input", () => { cfg.magnetCount = parseInt(mc.value || "1", 10); scheduleBuild(true); });
   mc.addEventListener("change", () => scheduleBuild(false, 0));
 
-  // interface level
-  $("uimode").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-v]");
-    if (b) applyUiMode(b.dataset.v);
-  });
-  applyUiMode(uiMode, false);   // no write on load: it would store a default
-
-  // tabs — one function for clicks and keys, so the ARIA state and the visual
-  // state cannot disagree.
-  const selectTab = (b, focus = false) => {
-    const tabs = [...$("tabs").children];
-    for (const t of tabs) {
-      const on = t === b;
-      t.classList.toggle("on", on);
-      t.setAttribute("aria-selected", on ? "true" : "false");
-      t.tabIndex = on ? 0 : -1;      // roving tabindex: one stop for the group
-    }
-    document.querySelectorAll(".page").forEach((p) =>
-      p.classList.toggle("on", p.id === "page-" + b.dataset.page));
-    if (focus) b.focus();
-  };
-  $("tabs").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-page]");
-    if (b) selectTab(b);
-  });
-  $("tabs").addEventListener("keydown", (e) => {
-    const tabs = [...$("tabs").children];
-    const i = tabs.indexOf(document.activeElement);
-    if (i < 0) return;
-    let j = null;
-    if (e.key === "ArrowRight") j = (i + 1) % tabs.length;
-    else if (e.key === "ArrowLeft") j = (i - 1 + tabs.length) % tabs.length;
-    else if (e.key === "Home") j = 0;
-    else if (e.key === "End") j = tabs.length - 1;
-    if (j === null) return;
-    e.preventDefault();
-    selectTab(tabs[j], true);
-  });
+  // Sections fold and the choice sticks. Nothing else decides what is visible.
+  applyFolds();
 
   $("btn3mf").onclick = () => download("3mf");
   $("btnStl").onclick = () => download("stl");
@@ -1957,15 +1918,18 @@ function applySplit(next, save = true) {
   });
 
   const generateButton = $("btn3mf");
+  const shareButton = $("btnShare");
   const stageBar = generateButton.parentElement;
-  const modeToggle = $("uimode");
+  const brandActs = $("brandActs");
+  const fileRow = $("fileRow");
+  const secondary = ["btnStl", "btnObj", "btnCfgSave", "btnCfgLoad"].map((id) => $(id));
   const beerLink = $("bmcLink");
 
   // Move the same nodes so their handlers and state survive a resize: the
-  // export goes to the brand row, and the pill goes to the licence line at the
-  // end of the panel, because the bar is display:none once the layout stacks
-  // and a link nobody can reach is not a link. Order matters in the bar, the
-  // pill sits before the export.
+  // export and Share go to the brand row, the pill goes to the licence line at
+  // the end of the panel, and the other formats go into the Files section,
+  // because the bar is display:none once the layout stacks and a control nobody
+  // can reach is not a control.
   function place(node, parent, before) {
     if (!node || !parent) return;
     if (node.parentElement === parent && node.nextElementSibling === before) return;
@@ -1976,13 +1940,16 @@ function applySplit(next, save = true) {
 
   function positionExportRow() {
     if (isStacked()) {
-      // A phone cannot show the bar at all, so the pill goes to the licence row
-      // at the end of the panel, where the same sentence already is.
+      // Share first, so the primary action keeps the corner of the row.
       place(beerLink, $("licRow"), null);
-      place(generateButton, modeToggle.parentElement, modeToggle);
+      place(shareButton, brandActs, null);
+      place(generateButton, brandActs, null);
+      for (const node of secondary) place(node, fileRow, null);
     } else {
+      for (const node of secondary) place(node, stageBar, beerLink);
+      place(beerLink, stageBar, shareButton);
+      place(shareButton, stageBar, generateButton);
       place(generateButton, stageBar, null);
-      place(beerLink, stageBar, generateButton);
     }
   }
 
