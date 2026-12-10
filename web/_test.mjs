@@ -573,6 +573,15 @@ for (const [name, cfg] of Object.entries(cases)) {
   const viaHash = new URL(`${SHARE_BASE}#d=${emoPayload}`).hash.slice(3);
   if (JSON.stringify(mergeCfg(decodeShare(viaHash))) !== JSON.stringify(emo)) problems.push("a browser-escaped hash did not round-trip");
 
+  // A link whose `|` separators were re-escaped as `%7C` by a chat app or the
+  // address bar still has to reach four slots; splitting on the literal alone
+  // put all of them in the left slot and drew the bars as part of the icon.
+  const escaped = "1~text=Marisa%20%0AHCA%20%2F%20H%26S%20REP~icons=%E2%99%A5%7C%7C%E2%9C%A8%7C";
+  const escIcons = decodeShare(escaped).icons;
+  if (escIcons.left !== "♥" || escIcons.right !== "" || escIcons.top !== "✨" || escIcons.bottom !== "") {
+    problems.push(`re-escaped separators split wrongly: ${JSON.stringify(escIcons)}`);
+  }
+
   // An empty icon map is a design too, and must not come back as the default.
   const bare = mergeCfg({ ...core.DEFAULTS, icons: { left: "", right: "", top: "", bottom: "" } });
   if (round(bare).icons.left !== "") problems.push("a cleared icon slot came back filled");

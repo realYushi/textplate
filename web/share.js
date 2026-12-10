@@ -92,7 +92,11 @@ export function encodeShare(cfg) {
 /** One decoded field, or `undefined` when the payload cannot mean anything. */
 function decodeValue(key, raw) {
   if (key === "icons") {
-    const parts = raw.split("|");
+    // Copying a link out of the address bar, or sending it through a chat app
+    // that normalises URLs, turns the `|` between slots into `%7C`. Splitting on
+    // the literal only would put all four icons into the left slot, where the
+    // font draws the separators as bars.
+    const parts = raw.split(/\||%7C/i);
     const out = {};
     for (let i = 0; i < ICON_SIDES.length; i++) {
       out[ICON_SIDES[i]] = decodeURIComponent(parts[i] || "");
