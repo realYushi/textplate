@@ -5,6 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TextPlate — 3D text plate maker</title>
 <meta name="description" content="Offline, in-browser generator for multi-colour 3D-printable text plates: keychains, tags, nameplates.">
+
+<!-- The tab icon. One file, `logo.png`, so the wordmark in the corner and the
+     bookmark cannot drift apart; the build inlines it and also writes a real
+     /favicon.ico for browsers that will not take a data: URI. -->
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<meta name="theme-color" content="#EEF1F6">
+
+<!-- The card a link unfurls into in Facebook, Slack, iMessage and Discord.
+     Those crawlers run no JavaScript and do not see the `#d=` share hash, so
+     every share shows this one card rather than the design it points at: a
+     per-design preview needs a server rendering the plate, which is the one
+     thing this app does not have. Absolute URLs are not a style choice — the
+     crawler has no page to resolve a relative path against. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TextPlate">
+<meta property="og:url" content="https://textplate.yushi91.com/">
+<meta property="og:title" content="TextPlate — 3D-printable name tags, in your browser">
+<meta property="og:description" content="Type a name, pick a font and two colours, and print it: multi-colour keychains, bag tags and nameplates. Free, offline, nothing uploaded, no install.">
+<meta property="og:image" content="https://textplate.yushi91.com/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A blue 3D-printed keyring name tag reading Mia, with a raised white heart">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://textplate.yushi91.com/og.png">
+
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>

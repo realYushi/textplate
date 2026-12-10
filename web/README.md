@@ -405,14 +405,16 @@ the Pages site does it), re-registering the domain is what asks GitHub to
 provision a new one. It took about a minute to go `approved` and another thirty
 seconds for the edge to start serving the right certificate.
 
-There is nothing to host but one file. The app has no server-side code, no API
-calls, no cookies, and no build step on the host; the only browser storage it
-uses is `localStorage` for the current design, so every visitor's design stays
-on their own machine. Any static host works, and so does `file://`.
+The app is one file, plus the three small files a browser or a crawler asks
+for by name. The app has no server-side code, no API calls, no cookies, and no
+build step on the host; the only browser storage it uses is
+`localStorage` for the current design, so every visitor's design stays on their
+own machine. Any static host works, and so does `file://`.
 
 ```bash
 npm ci                            # install the build dependency
-npm run build                     # writes dist/index.html + dist/textplate.html
+npm run build                     # writes dist/index.html + dist/textplate.html,
+                                  # plus og.png, logo.png and favicon.ico
 ```
 
 There is no deploy command in this repo. A push builds and publishes; that is
@@ -422,7 +424,10 @@ the whole pipeline. Nothing here needs a Cloudflare API token, an account ID, a
 Cloudflare Pages, GitHub Pages, Netlify, Vercel, S3 + CloudFront, and `python3
 -m http.server` are all the same exercise: serve `dist/` and open `/`. No
 `_redirects`, no `_headers`, no routing rules — the whole app is `index.html`
-with everything inlined, so there is no asset path that can 404.
+with everything inlined, so there is no asset path that can 404. The files
+beside it exist because something other than the page fetches them: `og.png`
+by the link-preview crawler, `favicon.ico` by a browser that will not take the
+inline icon, `logo.png` by iOS for a home-screen icon.
 
 Two things worth knowing if you host it:
 
@@ -438,6 +443,31 @@ A custom domain, HTTPS, and caching are the host's business and need no setting
 from this repo. If you later add a service worker for offline caching, that is
 the one thing that would need `Service-Worker-Allowed` or a root scope — nothing
 here uses one today.
+
+### The share card
+
+`index.html` carries the `og:` and `twitter:` tags; `web/og.png` is what they
+point at, and `build.mjs` refuses to build if it is not exactly 1200x630, which
+is the ratio Facebook crops to. The tags hold an absolute URL
+(`https://textplate.yushi91.com/og.png`) because a preview crawler has no page
+to resolve a relative path against, and it runs no JavaScript.
+
+That means every share shows the same card. A `#d=` link is read by the app,
+not by the crawler, so a per-design preview would need a server that renders
+the plate for the crawler. The one thing this app does not have is a server.
+
+Facebook caches a card for as long as it feels like. After changing the image
+or the title, paste the URL into <https://developers.facebook.com/tools/debug/>
+and press **Scrape again**, or the old blank card keeps turning up. Slack and
+Discord keep their own caches and have no such button; a query string on the
+link (`/?v=2`) is the blunt way to bust those.
+
+The image is a screenshot of this app, not a separate artwork: 1200x630 at 2x,
+with `.side` and `.bar` hidden, the piece panned up and right so the lower left
+is clear, a white-to-transparent gradient over the bottom 34 %, and the
+wordmark, one line of copy and one line of facts set in it. Regenerate it the
+same way when the preview or the palette changes — a card showing the old
+palette is worse than none.
 
 ## Develop
 
