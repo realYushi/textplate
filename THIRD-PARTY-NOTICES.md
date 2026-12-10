@@ -6,7 +6,7 @@ HTML includes these notices and their full licence texts.
 
 ## JavaScript libraries (`web/libs/`)
 
-All four are redistributed unmodified, minified or otherwise, exactly as
+All five are redistributed unmodified, minified or otherwise, exactly as
 published.
 
 | Library | Version | Licence | Copyright |
@@ -15,6 +15,7 @@ published.
 | [opentype.js](https://opentype.js.org/) (`opentype.min.js`) | 1.3.4 | MIT | Copyright (c) 2020 Frederik De Bleser |
 | [earcut](https://github.com/mapbox/earcut) (`earcut.min.js`) | 3.0.1 | ISC | Copyright (c) 2024, Mapbox |
 | [fflate](https://github.com/101arrowz/fflate) (`fflate.min.js`) | 0.8.2 | MIT | Copyright (c) 2023 Arjun Barrett |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (`qrcode.mjs`) | 2.0.4 | MIT | Copyright (c) 2009 Kazuhiko Arase |
 
 Clipper's copyright notice also appears in the vendored file.
 

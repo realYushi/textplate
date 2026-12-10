@@ -525,6 +525,91 @@ for (const [name, cfg] of Object.entries(cases)) {
   }
 }
 
+/* ---- Share links: a design that leaves through the URL fragment has to come
+ * back as the same design. The QR is only the carrier, so the promise under
+ * test is the payload: every field, in both directions, plus a size budget that
+ * keeps a real design inside one screenshot-able code. ---- */
+{
+  const { encodeShare, decodeShare, shareUrl, SHARE_BASE } = await import("./share.js");
+  const { mergeCfg } = await import("./config.js");
+  const qrLib = (await import("./libs/qrcode.mjs")).default;
+  const problems = [];
+
+  // Every field at once: the case that catches a key the encoder skips. A field
+  // added to DEFAULTS without a way to encode it shows up here as a mismatch.
+  const everything = Object.fromEntries(Object.entries(core.DEFAULTS).map(([k, v]) => {
+    if (k === "icons") return [k, { left: "paw", right: "note", top: "smile", bottom: "lightning" }];
+    if (typeof v === "boolean") return [k, !v];
+    if (typeof v === "number") return [k, v + 1];
+    if (typeof v === "string") return [k, v + "x"];
+    return [k, v];
+  }));
+  const round = (cfg) => mergeCfg(decodeShare(encodeShare(cfg)));
+  if (JSON.stringify(round(everything)) !== JSON.stringify(mergeCfg(everything))) {
+    problems.push("a design with every field changed did not survive the round trip");
+  }
+
+  // The characters that break a naive `key=value~key=value` format, plus the
+  // one object in the config and a colour that would otherwise carry its hash.
+  const nasty = mergeCfg({
+    ...core.DEFAULTS,
+    text: "A~B=C&D 100%25\nZoe 🎒",
+    icons: { left: "cat", right: "", top: "", bottom: "" },
+    baseColor: "#0a0B0c",
+    targetWidth: 42.5,
+    curveDeg: -12,
+  });
+  if (JSON.stringify(round(nasty)) !== JSON.stringify(nasty)) {
+    problems.push(`awkward text did not survive: ${JSON.stringify(decodeShare(encodeShare(nasty)).text)}`);
+  }
+  // An empty icon map is a design too, and must not come back as the default.
+  const bare = mergeCfg({ ...core.DEFAULTS, icons: { left: "", right: "", top: "", bottom: "" } });
+  if (round(bare).icons.left !== "") problems.push("a cleared icon slot came back filled");
+
+  // An untouched design still needs a payload, or the link would send nothing
+  // and the reader would open their OWN saved design instead.
+  if (encodeShare(core.DEFAULTS) !== "1") problems.push("the default design has no version");
+  let refused = false;
+  try { decodeShare("2~text=x"); } catch { refused = true; }
+  if (!refused) problems.push("a payload from an unknown format was accepted");
+
+  // Size budget. A realistic keychain measured 118 characters and 45 modules;
+  // past ~61 modules a screenshot through a chat app starts to lose modules, so
+  // a change that doubles the payload has to fail here rather than in a remark.
+  const real = mergeCfg({
+    ...core.DEFAULTS, text: "Alice", font: "Bungee", sizeLine1: 9,
+    baseColor: "#1E5AA8", textColor: "#F5E6C8", iconColor: "#F5E6C8",
+  });
+  const url = shareUrl(real, SHARE_BASE);
+  const code = qrLib(0, "M");
+  code.addData(url, "Byte");
+  code.make();
+  if (!/^https:\/\/textplate\.yushi91\.com\/#d=\S+$/.test(url)) problems.push(`unexpected link shape: ${url}`);
+  if (!/^[\x20-\x7e]+$/.test(url)) problems.push("the link is not plain ASCII");
+  if (code.getModuleCount() > 61) problems.push(`a plain name needs ${code.getModuleCount()} modules`);
+
+  // Structure of the code itself, read back off the matrix: the three finder
+  // squares, the timing row that alternates, and a quiet zone of four.
+  const n = code.getModuleCount();
+  const dark = (r, c) => (r < 0 || c < 0 || r >= n || c >= n ? false : code.isDark(r, c));
+  for (const [r0, c0] of [[0, 0], [0, n - 7], [n - 7, 0]]) {
+    const ring = [...Array(7)].every((_, i) => dark(r0, c0 + i) && dark(r0 + 6, c0 + i)
+      && dark(r0 + i, c0) && dark(r0 + i, c0 + 6));
+    if (!ring || !dark(r0 + 3, c0 + 3)) problems.push(`finder square at ${r0},${c0} is not a QR finder`);
+  }
+  for (let i = 8; i < n - 8; i++) {
+    if (dark(6, i) === dark(6, i + 1)) problems.push("the timing row does not alternate");
+  }
+  if (n % 4 !== 1) problems.push(`module count ${n} is not 1 mod 4`);
+
+  if (problems.length) {
+    failures++;
+    console.log("FAIL  share link        " + problems.join("; "));
+  } else {
+    console.log(`PASS  share link        ${url.length} chars of link, ${n} modules, every field round-trips`);
+  }
+}
+
 /* ---- 3MF packaging: colours reach the slicer palette, and any core reader
  * can open the file. The two promises are checked together because they pull in
  * opposite directions: Bambu's project metadata is what makes filaments per

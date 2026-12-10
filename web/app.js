@@ -19,6 +19,8 @@ import {
   PLACEHOLDER_TEXT, autoFit, toPython,
 } from "./core.js";
 import { parseCfg, persistCfg, restoreCfg } from "./config.js";
+import { shareUrl } from "./share.js";
+import qrcode from "./libs/qrcode.mjs";
 import { EMOJI_FONT, fontUrls } from "./fonts.js";
 import { ICON_GROUPS } from "./icons.js";
 
@@ -1251,6 +1253,26 @@ const initUI = () => {
   $("btnCfgSave").onclick = saveCfg;
   $("btnCfgLoad").onclick = () => $("cfgFile").click();
   $("cfgFile").addEventListener("change", (e) => loadCfg(e.target.files && e.target.files[0]));
+  $("btnShare").onclick = openShare;
+  $("shareCopy").onclick = copyShareLink;
+  $("shareDone").onclick = () => $("shareDlg").close();
+  $("shareSend").onclick = () => {
+    navigator.share({ title: "TextPlate", url: $("shareLink").value }).catch(() => {});
+  };
+  $("sharePng").onclick = () => {
+    const cv = $("shareQr");
+    if (!cv.width) return;
+    cv.toBlob((blob) => { if (blob) saveBlob(blob, "textplate-share.png"); }, "image/png");
+  };
+  $("shareLink").addEventListener("focus", (e) => e.target.select());
+  // Clicking the dimmed area closes the sheet. Comparing against the dialog
+  // itself would also fire on its own padding, so the box decides.
+  $("shareDlg").addEventListener("click", (e) => {
+    const dlg = e.currentTarget;
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+  });
 
   updateModeHint();
   $("mode").addEventListener("click", updateModeHint);
@@ -2607,6 +2629,10 @@ function download(kind) {
       btn.classList.remove("busy");
       btn.textContent = label;
     }
+    // A blocked download throws nothing and reports nothing, so the offer has
+    // to be unconditional in the browsers that block it: if the file did
+    // arrive, the sheet is one tap from gone; if it did not, this is the way.
+    if (WEBVIEW.test(navigator.userAgent)) openShare();
   }, 16);
 }
 
@@ -2616,6 +2642,96 @@ function saveBlob(blob, name) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+}
+
+/* ------------------------------------------------------------------- share */
+
+/**
+ * In-app browsers, which block the download above and say nothing about it.
+ *
+ * Facebook, Messenger and Instagram ship their own WebView and put their name
+ * in the user agent; the link is what those webviews still hand on, so a QR of
+ * one is the only form of "my design" that leaves the phone as a screenshot.
+ * Detection is a hint here, never a decision: the download is still attempted.
+ */
+const WEBVIEW = /FBAN|FBAV|FB_IAB|FBIOS|Instagram/i;
+
+/**
+ * Draw a byte-mode QR of `text`, one whole device pixel per module.
+ *
+ * No CSS scaling and no fractional module: a module edge that lands between
+ * pixels is what makes a screenshot fail to scan, and this code is meant to be
+ * photographed off a screen. Black on white in both themes for the same reason.
+ */
+function drawQr(cv, text) {
+  const code = qrcode(0, "M");
+  code.addData(text, "Byte");
+  code.make();
+  const count = code.getModuleCount();
+  const quiet = 4;                      // the spec's four, in modules
+  const span = count + quiet * 2;
+  const room = Math.min(window.innerWidth * 0.8, window.innerHeight * 0.52, 320);
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const px = Math.max(2, Math.floor((room * dpr) / span));
+  cv.width = cv.height = span * px;
+  cv.style.width = cv.style.height = `${(span * px) / dpr}px`;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#000000";
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (code.isDark(r, c)) g.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
+    }
+  }
+}
+
+/**
+ * The design as a link, and the same link as a code to photograph.
+ *
+ * The fragment is built from the live config every time the sheet opens, so the
+ * code cannot describe a design the user has moved on from.
+ */
+function openShare() {
+  const url = shareUrl(cfg);
+  const cv = $("shareQr");
+  const note = $("shareFail");
+  $("shareLink").value = url;
+  $("shareSend").hidden = !navigator.share;
+  note.hidden = true;
+  cv.hidden = false;
+  try {
+    drawQr(cv, url);
+  } catch {
+    // One code holds about 2.3 kB at this error-correction level and the text
+    // box has no limit, so the library refuses rather than truncating. The link
+    // still works; only the picture cannot, and the sheet says so.
+    cv.hidden = true;
+    note.hidden = false;
+    note.textContent = "This design has more text than one QR code can hold. "
+      + "Copy the link instead, or save a config file.";
+  }
+  $("shareDlg").showModal();
+}
+
+async function copyShareLink() {
+  const link = $("shareLink");
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(link.value);
+    copied = true;
+  } catch { /* refused, or no secure context */ }
+  if (!copied) {
+    // The clipboard API is refused in plenty of webviews; selecting the text is
+    // the fallback all of them still honour, and it is also what the user can
+    // then copy by hand.
+    link.focus();
+    link.select();
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
+  }
+  const btn = $("shareCopy");
+  btn.textContent = copied ? "Copied" : "Select and copy";
+  setTimeout(() => { btn.textContent = "Copy link"; }, 1400);
 }
 
 /* ------------------------------------------------------------ config file */

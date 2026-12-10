@@ -300,6 +300,7 @@ them.
 | OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
 | Save config | `*.json` | the whole design, in the spelling `textplate make --config` reads |
 | Load config | any `*.json` | written here or by the CLI; replaces the current design |
+| Share | QR + link | the whole design in a URL fragment; nothing is uploaded |
 
 The two config buttons are the bridge to the Python CLI, which implements the
 same generator. **Save config** writes the design as the CLI's snake_case JSON,
@@ -317,6 +318,37 @@ Loading reloads the page. Every control reads `cfg` once at init, and a reload
 re-runs that binding path instead of needing a repaint-all kept in step with
 forty controls. A file that fails to parse leaves the current design alone and
 says so in the status line.
+
+### Share
+
+**Share** turns the current design into a link and draws the link as a QR code.
+The design rides in the URL fragment (`#d=…`), so it is never sent to a server,
+it works from any static host, and opening the link anywhere reproduces the
+keychain exactly. A realistic name is a 120-character link, which is a 45-module
+code — about a third of a phone screen — and it still scans after being resized
+to 360 px and re-encoded as a 55 % JPEG, which is what a chat app does to a
+screenshot.
+
+This exists because of one specific failure. When the app is opened from a
+Facebook, Messenger or Instagram link it runs inside that app's own browser,
+which silently drops the blob download behind **Generate 3MF**: the button looks
+like it worked and no file appears. Nothing in the page can detect that. So in
+those webviews the export also opens the share sheet, where the design can leave
+as a screenshot, and the answer to "it did not download" is one tap away. The
+link is offered everywhere else too, and **Copy link** can hand it to any chat
+app directly.
+
+The fragment is written from the live config, so it can never describe a design
+the user has moved on from. Reading one goes through the same merge and font
+validation as any other saved design, and the hash is removed from the address
+bar once read, so a later reload does not re-import it over the user's edits. A
+link this build does not understand (a `2` format, or someone else's `#d=`)
+falls back to the saved design rather than loading nonsense.
+
+Only what differs from the defaults travels, field names rather than indices, so
+a link keeps its meaning when a field is added. One code holds about 2.3 kB at
+the `M` error-correction level; a text longer than that hides the picture and
+says to copy the link instead.
 
 ## Hosting
 
@@ -426,14 +458,15 @@ and fonts in `dist/textplate.html`.
 | --- | --- |
 | `core.js` | Clipper bridge, text + emoji shaping, `simplifyPolys`, `weldContours`, `makeIcon` (emoji → outline), `buildModel`, `extrudePart`, STL/OBJ/3MF writers, `prepareScene` + canvas preview renderer |
 | `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads |
-| `config.js` | JSON config parsing, saved design restoration, legacy migration |
+| `config.js` | JSON config parsing, saved design restoration (file, saved session or link), legacy migration |
+| `share.js` | the design as a URL fragment, and a fragment back into a design |
 | `styles.css` | editor layout, themes, and responsive styles |
 | `fonts.js` | font inventory and URLs |
 | `_harness.mjs` | shared browser task space for visual checks — reuse it, do not create spaces per run (that leaked 3.5 GB of renderers once) |
 | `_presets.mjs` | bakes `icons.js` (the icon picker's outlines) out of the font, with the same probes the app uses |
 | `icons.js` | **generated** — `ICON_GROUPS`, one SVG path per palette tile |
 | `build.mjs` | bundles JavaScript with esbuild and packages the standalone HTML |
-| `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2 |
+| `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2, qrcode-generator 2.0.4 |
 | `../textplate/fonts/` | the bundled TTFs — the package ships them, the build inlines them from there |
 
 ### Pipeline

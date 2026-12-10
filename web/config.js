@@ -1,16 +1,18 @@
 import { DEFAULTS, cleanIcons, foldLegacyIcon, fromPython, looksLikePython } from "./core.js";
 import { EMOJI_FONT, fontFiles } from "./fonts.js";
+import { decodeShare, readShareHash } from "./share.js";
 
 const STORE_KEY = "textplate.cfg.v1";
 
 /**
  * Merge a plain object over the defaults, keeping only keys of the right type.
  *
- * Shared by the boot path and by "Load config", because a file and a saved
- * session are the same shape and two copies of this loop would drift: the
- * version that forgot to run `migrateCfg` would drop a legacy `icon` pair.
+ * Shared by the boot path, by "Load config" and by a shared link, because a
+ * file, a saved session and a link are the same shape and three copies of this
+ * loop would drift: the version that forgot to run `migrateCfg` would drop a
+ * legacy `icon` pair.
  */
-function mergeCfg(saved, base = DEFAULTS) {
+export function mergeCfg(saved, base = DEFAULTS) {
   if (!saved || typeof saved !== "object") return { ...base };
   const out = { ...base };
   for (const k of Object.keys(base)) {
@@ -22,15 +24,39 @@ function mergeCfg(saved, base = DEFAULTS) {
 }
 
 /**
- * Restore the last session.
+ * The design in the URL fragment, taken out of the address bar as it is read.
+ *
+ * The hash is removed rather than left in place: keeping it would make every
+ * reload re-import the link and quietly throw away edits made since. What it
+ * holds goes through the same merge and validation as any other saved design,
+ * so nothing about the boot path is special for a link.
+ *
+ * Any failure (not our payload, a broken percent-escape, no `location` in a
+ * test) returns null and the saved session is used instead.
+ */
+function takeSharedCfg() {
+  let payload = null;
+  try { payload = readShareHash(); } catch { /* no location */ }
+  if (!payload) return null;
+  try {
+    history.replaceState(null, "", location.pathname + location.search);
+  } catch { /* file://, or a browser that will not rewrite it */ }
+  try { return mergeCfg(decodeShare(payload)); } catch { return null; }
+}
+
+/**
+ * Restore the last session, or the design a link carried in.
  *
  * Only plain values are stored. A user-loaded font cannot be restored (the file
  * itself is gone), so `font` is validated against the built-in list and silently
  * falls back rather than leaving the app pointing at a face it cannot load.
  */
 export function restoreCfg() {
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch { /* private mode */ }
+  const shared = takeSharedCfg();
+  let saved = shared;
+  if (!saved) {
+    try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch { /* private mode */ }
+  }
   const out = mergeCfg(saved);
   // A saved config can name a font that is no longer offered — the emoji face
   // used to be selectable as "Emoji only", and earlier builds let you load your
@@ -40,6 +66,9 @@ export function restoreCfg() {
   if (!Object.prototype.hasOwnProperty.call(fontFiles, out.font) || out.font === EMOJI_FONT) {
     out.font = DEFAULTS.font;
   }
+  // A linked design is persisted only after that validation, so the stored copy
+  // never names a face this build cannot draw.
+  if (shared) persistCfg(out);
   return out;
 }
 

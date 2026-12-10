@@ -19,7 +19,8 @@ python -m textplate batch names.txt -o out --icon heart     # one per line
 self-contained file — double-click it, no install, no server, no network. It is
 the same pipeline re-implemented in JavaScript (Clipper for the 2D booleans,
 earcut for caps, a hand-rolled software rasteriser for the preview),
-live-previews in 3D and exports multi-colour 3MF directly. See
+live-previews in 3D and exports multi-colour 3MF directly, and will hand the
+design to anyone as a link or a QR code, with nothing uploaded. See
 [`web/README.md`](web/README.md). Use the Python CLI for batch runs.
 
 Everything is generated procedurally: glyphs are flattened from the font with

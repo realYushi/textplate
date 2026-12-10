@@ -455,6 +455,10 @@
      never going to make progress. */
   button.btn:disabled { opacity: .5; cursor: not-allowed; }
   button.btn.busy { cursor: progress; }
+  #btnShare svg {
+    width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px;
+    fill: currentColor;
+  }
 
   .viewwrap { flex: 1; min-height: 0; position: relative; }
   /* The placeholder model, faded. Not `opacity: 0`: the canvas still has to be
@@ -620,6 +624,37 @@
       scroll-behavior: auto !important;
     }
   }
+  /* ---------------------------------------------------------------- share
+   * A native <dialog>: Escape, the focus trap and the top layer are the
+   * browser's job. The code is black on white in both themes — a scanner reads
+   * contrast, and an inverted code is a coin flip depending on what reads it.
+   */
+  dialog.share {
+    width: min(400px, calc(100vw - 28px));
+    padding: 18px 18px 16px; border: 1px solid var(--line2); border-radius: 14px;
+    background: var(--panel); color: var(--fg);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .45);
+  }
+  dialog.share::backdrop { background: rgba(0, 0, 0, .55); }
+  dialog.share h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+  dialog.share p { margin: 0 0 12px; font-size: 12px; line-height: 1.45; color: var(--dim2); }
+  dialog.share p.warn {
+    background: var(--warnbg); border: 1px solid var(--warnline); color: var(--warnfg);
+    padding: 8px 10px; border-radius: 8px;
+  }
+  #shareQr { display: block; margin: 0 auto 12px; border-radius: 8px; background: #fff; }
+  .sharefield { display: block; margin: 0 0 12px; }
+  .sharefield span {
+    display: block; font-size: 10px; font-weight: 600; letter-spacing: .4px;
+    text-transform: uppercase; color: var(--dim); margin-bottom: 4px;
+  }
+  #shareLink {
+    width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--panel2); color: var(--fg);
+    font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .sharebtns { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+
   /* ---------------------------------------------------------- two levels
    * Simple is not a different app, it is the same app with the rows that have a
    * sensible default removed from view. Nothing is disabled: every value keeps
