@@ -1,0 +1,32 @@
+{
+  "name": "@textplate/designer",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "web/core.js", "web/engine", "web/designer", "web/libs/*.js",
+    "textplate/fonts/*.ttf", "textplate/fonts/README.md", "textplate/fonts/licenses",
+    "licenses", "THIRD-PARTY-NOTICES.md"
+  ],
+  "exports": {
+    "./controls/*.svelte": "./web/designer/controls/*.svelte",
+    "./core": "./web/core.js",
+    "./session": "./web/designer/session.ts",
+    "./worker": "./web/designer/worker.ts",
+    "./geometry": "./web/engine/geometry.js",
+    "./Designer.svelte": "./web/designer/Designer.svelte",
+    "./model": "./web/designer/model.ts",
+    "./fonts/*.ttf": "./textplate/fonts/*.ttf"
+  },
+  "peerDependencies": {
+    "svelte": "^5.46.4"
+  },
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "build": "pnpm -r run build",
+    "pack:designer": "node web/pack-designer.mjs",
+    "test": "node --experimental-strip-types --test examples/simple-designer/session.test.mjs && node web/_test.mjs && node web/_presets.mjs --check",
+    "check": "pnpm -r run check"
+  }
+}

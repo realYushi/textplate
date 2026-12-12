@@ -26,8 +26,8 @@ export const fontFiles = {
   NotoEmoji: "NotoEmoji.ttf",
 };
 
-// esbuild supplies data URLs for the standalone build. The source page uses
+// Vite supplies data URLs for the standalone build. The source page uses
 // the original font files when served directly during development.
 export const fontUrls = import.meta.inlineFontUrls ?? Object.fromEntries(
-  Object.entries(fontFiles).map(([name, file]) => [name, `../textplate/fonts/${file}`]),
+  Object.entries(fontFiles).map(([name, file]) => [name, new URL(`../textplate/fonts/${file}`, import.meta.url).href]),
 );
