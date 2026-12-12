@@ -55,6 +55,10 @@ try {
   await page.waitForSelector('#diminput', { state: 'visible' });
   await page.fill('#diminput', '60');
   await page.press('#diminput', 'Enter');
+  assert.equal(await edit('w'), 60);
+  await page.press('#diminput', 'Escape');
+  const grips = await page.evaluate(() => window.__kgGrip());
+  assert.ok(grips.every(p => p.x >= 6 && p.x <= 314), 'Width grip clipped after enlargement');
   const slots = () => page.evaluate(() => [...document.querySelectorAll('.iconslot')].map(s => s.ariaLabel));
   const tiles = () => page.evaluate(() => [...document.querySelectorAll('#iconpick button')].map(b => b.dataset.icon));
   const before = await slots();
@@ -76,6 +80,14 @@ try {
       return !!button.closest(w > 880 ? '.bar' : '.brand') && box.width > 0 && box.right <= w && box.bottom <= innerHeight;
     }, w);
   }
+  await resize(667, 375);
+  const divider = () => page.evaluate(() => document.querySelector('#gutter').getBoundingClientRect().top);
+  const top = await divider();
+  await page.mouse.move(180, top + 12);
+  await page.mouse.down();
+  await page.mouse.move(180, top - 18);
+  await page.mouse.up();
+  assert.ok(Math.abs(await divider() - (top - 30)) < 1, 'Landscape divider did not follow the pointer');
   const pending = page.waitForEvent('download', { timeout: 15000 });
   await page.click('#btn3mf');
   const download = await pending;
