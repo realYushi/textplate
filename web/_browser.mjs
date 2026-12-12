@@ -1,0 +1,66 @@
+const assert = (await import('node:assert/strict')).default;
+const { execFileSync } = await import('node:child_process');
+const { createServer } = await import('node:http');
+// Use a fresh origin so the test never reads or overwrites a saved design.
+const bundle = await fetch('http://127.0.0.1:8176/textplate.html');
+assert.ok(bundle.ok, 'Build web/dist and serve it on port 8176');
+const html = await bundle.text();
+const server = createServer((req, res) => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html));
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const task = await taskSpace('Textplate mobile polish');
+const page = task.page('p1');
+const resize = (width, height) => page.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+try {
+  await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await resize(320, 568);
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.waitForFunction(() => window.__kgChips?.().length === 3);
+  await page.fill('#text', '');
+  await page.waitForFunction(() => document.querySelector('#btn3mf').disabled);
+  await page.fill('#text', 'Mia');
+  await page.waitForFunction(() => !document.querySelector('#btn3mf').disabled && window.__kgChips().length === 3);
+  const { x, y } = await page.evaluate(() => window.__kgChips().find(c => c.axis === 'w'));
+  for (let tap = 0; tap < 2; tap++) {
+    await page.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await page.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await page.waitForSelector('#diminput', { state: 'visible' });
+  await page.fill('#diminput', '60');
+  await page.press('#diminput', 'Enter');
+  const slots = () => page.evaluate(() => [...document.querySelectorAll('.iconslot')].map(s => s.ariaLabel));
+  const tiles = () => page.evaluate(() => [...document.querySelectorAll('#iconpick button')].map(b => b.dataset.icon));
+  const before = await slots();
+  const original = await tiles();
+  await page.click('#btnShuffle');
+  await page.waitForFunction(old => [...document.querySelectorAll('#iconpick button')].some((b,i) => b.dataset.icon !== old[i]), original);
+  const rolled = await tiles();
+  assert.equal(rolled.length, 40);
+  assert.equal(new Set(rolled).size, 40);
+  assert.deepEqual(await slots(), before);
+  const icon = rolled.find(glyph => !before[0].includes(glyph));
+  await page.click(`[data-icon="${icon}"]`);
+  await page.waitForFunction(glyph => document.querySelector('#icontext').value === glyph, icon);
+  for (const [w, h] of [[881, 660], [390, 844]]) {
+    await resize(w, h);
+    await page.waitForFunction(w => {
+      const button = document.querySelector('#btn3mf');
+      const box = button.getBoundingClientRect();
+      return !!button.closest(w > 880 ? '.bar' : '.brand') && box.width > 0 && box.right <= w && box.bottom <= innerHeight;
+    }, w);
+  }
+  const pending = page.waitForEvent('download', { timeout: 15000 });
+  await page.click('#btn3mf');
+  const download = await pending;
+  assert.equal(download.suggestedFilename(), 'mia.3mf');
+  const file = await download.path();
+  const model = execFileSync('unzip', ['-p', file, '3D/3dmodel.model'], { encoding: 'utf8', maxBuffer: 16000000 });
+  assert.match(model, /<metadata name="Title">Mia<\/metadata>/);
+  assert.match(model, /<triangle /);
+  assert.match(model, /name="icon"/);
+  const xs = Array.from(model.matchAll(/<vertex x="([^"]+)"/g), m => Number(m[1]));
+  const span = Math.max(...xs) - Math.min(...xs);
+  assert.ok(Math.abs(span - 60) < 0.1, 'Expected a 60 mm plate, got ' + span + ' mm');
+  console.log('PASS mobile dimensions, palette, resize and 3MF download', icon);
+} finally {
+  server.close();
+}
