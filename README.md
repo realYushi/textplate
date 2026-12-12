@@ -37,12 +37,13 @@ git clone …/textplate && cd textplate
 python3 -m venv .venv && .venv/bin/pip install numpy shapely freetype-py
 .venv/bin/python -m textplate make --text Hello -o out
 
-npm ci --prefix web             # install the browser build dependency
-npm run build --prefix web      # the browser app -> web/dist/textplate.html
+pnpm install --frozen-lockfile
+pnpm build                      # editor and simple designer example
 open web/dist/textplate.html
 ```
 
-The CLI needs Python 3.10+. Building the browser app uses Node.js and npm.
+The CLI needs Python 3.10+. Use Node.js 22.12+ and pnpm 10 for the browser workspace.
+See [Develop](web/README.md#develop) to run either designer locally.
 The generated HTML opens directly in a browser.
 
 The browser app is not in the repository (`web/dist/` is generated) — build it
@@ -53,7 +54,7 @@ file.
 
 Live at **https://textplate.yushi91.com/**, served by **GitHub Pages** from
 `.github/workflows/pages.yml` on every push to `main`: the workflow builds the
-page with the locked esbuild version, runs the mesh and icon checks, and
+page with the locked Vite version, runs the mesh and icon checks, and
 publishes `web/dist/`.
 
 The custom domain is a DNS-only CNAME — `textplate` → `realyushi.github.io`,

@@ -14,4 +14,4 @@ result.json
 
 # Browser build dependencies
 node_modules/
-!/web/package-lock.json
+examples/*/dist/

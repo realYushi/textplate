@@ -1,0 +1,20 @@
+{
+  "name": "simple-designer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@textplate/designer": "workspace:*",
+    "svelte": "^5.46.4"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte-check": "^4",
+    "typescript": "^6",
+    "vite": "^8.4.2"
+  }
+}

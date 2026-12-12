@@ -121,7 +121,7 @@ Three things had to be true for that:
 - **Ligatures applied by hand.** Noto Emoji encodes every sequence as an
   ordinary GSUB ligature, but opentype.js only registers features inside `arab`
   and `latn` word contexts, so emoji text never enters one and nothing gets
-  substituted. `applyLigatures()` in `core.js` drives the type-4 lookup tables
+  substituted. `applyLigatures()` in `engine/typography.js` drives the type-4 lookup tables
   directly (longest match wins, up to 6 passes).
 - **Non-zero fill rule.** Emoji outlines are built from *overlapping* strokes;
   even-odd winding punches those overlaps out as holes and `🎂` renders as an
@@ -328,7 +328,7 @@ spelling: a file this app saved, or one the CLI wrote with
 
 `ring_slot` is not a plain rename between the two. The CLI stores it as a
 multiple of `ring_hole`; this app stores millimetres. `fromPython` / `toPython`
-in `core.js` convert it, and both files are read by spelling rather than by a
+in `engine/config.js` convert it, and both files are read by spelling rather than by a
 version field, because a missed conversion would turn a 7 mm slot into 28 mm
 with no error.
 
@@ -430,8 +430,8 @@ uses is `localStorage` for the current design, so every visitor's design stays
 on their own machine. Any static host works, and so does `file://`.
 
 ```bash
-npm ci                            # install the build dependency
-npm run build                     # writes dist/index.html (faces in ./fonts/),
+pnpm install --frozen-lockfile    # install workspace dependencies
+pnpm build                        # writes dist/index.html (faces in ./fonts/),
                                   # dist/textplate.html (every face inlined),
                                   # plus og.png, logo.png and favicon.ico
 ```
@@ -451,7 +451,7 @@ Two things worth knowing if you host it:
 
 - **Two builds, one source.** `dist/textplate.html` is 2.6 MB with every face
   inlined: that is the file to double-click with no network. `dist/index.html`
-  is 786 KB and fetches the faces from `fonts/` instead, because Messages will
+  fetches the faces from `fonts/` instead, because Messages will
   not preview a page over 1 MB (see the share-card section). A second visit
   serves the faces from cache, so it is smaller again.
 - **The Python CLI is not hosted.** `textplate make` is a local tool; only the
@@ -498,12 +498,14 @@ palette is worse than none.
 ## Develop
 
 ```bash
-# from the repo root: the source page fetches ../textplate/fonts/, so a server
-# rooted at web/ would 404 the faces
-python3 -m http.server 8777     # then open http://localhost:8777/web/index.html
-node _test.mjs                  # build 22 variants + 40 icons, assert watertight meshes
-npm run build                   # regenerate dist/textplate.html after npm ci
-node _presets.mjs               # regenerate icons.js after editing the palette
+# Run from the repository root with Node.js 22.12+ and pnpm 10.
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test
+pnpm build
+pnpm --filter @textplate/editor dev     # full editor
+pnpm --filter simple-designer dev       # example, in a second terminal
+node web/_presets.mjs                   # regenerate icons.js after palette edits
 ```
 
 ### Check mobile editing and export
@@ -511,11 +513,13 @@ node _presets.mjs               # regenerate icons.js after editing the palette
 Run these commands from the repository root with Ego Lite and `unzip` installed.
 
 ```bash
-npm run build --prefix web
+pnpm build
 python3 -m http.server 8176 --bind 127.0.0.1 --directory web/dist
 ```
 
-In a second terminal, run `ego-browser nodejs < web/_browser.mjs`.
+In a second terminal, run `ego-browser nodejs < web/_controls.mjs` to check the
+font list, slider, shuffled icon grid, exported colour and saved folds.
+Then run `ego-browser nodejs < web/_browser.mjs`.
 The test edits a 60 mm plate, rolls the icon palette, and switches between
 phone and desktop layouts. It checks the title and mesh width in the downloaded
 3MF. Stop the server with Ctrl+C when you finish.
@@ -541,17 +545,68 @@ to `extrudePart`/`groupRings`/`weldContours` that breaks manifoldness shows up
 there immediately, and a stale `icons.js` fails there too, since the test asks
 the generator.
 
-The development server serves the source HTML, CSS, and JavaScript directly,
-with `../textplate/fonts/` reached through the repo-root server above.
-`build.mjs` uses esbuild for JavaScript and embeds it with the styles, libraries,
-and fonts in `dist/textplate.html`.
+### Reuse the designer
+
+See [the sample app](../examples/simple-designer/App.svelte) for a second panel.
+Import `Designer.svelte` from the local `@textplate/designer` workspace package.
+Supply a `panel` snippet and a prepared `scene`. The host sets the layout and theme.
+The sample's worker loads the fonts, builds the model and gives the product a
+chance to change the shape before meshing. Switch to Door plate to try a
+rounded rectangle. Each edit has a revision number. Export uses the meshes
+from the matching preview.
+
+After `pnpm build`, serve the example from the repository root with
+`python3 -m http.server 8186 --bind 127.0.0.1 --directory examples/simple-designer/dist`.
+In another terminal run `ego-browser nodejs < examples/simple-designer/check-browser.mjs`
+to compare the downloaded meshes with the preview dimensions.
+
+### Reuse a panel control
+
+Import individual components from `@textplate/designer/controls/ColourPicker.svelte`
+or the corresponding file for `FontPicker`, `IconPicker`, `Dimension` or `Section`.
+The host supplies the options, current value, change handlers and styles.
+See [AdvancedPanel.svelte](editor/AdvancedPanel.svelte) for all five controls.
+The sample uses the same colour buttons to select a pair of colours at once.
+
+### Save and restore a sample design
+
+**Save on device** replaces the single saved design in this browser on this
+origin. **Restore** validates it before replacing the current controls. The
+sample stores the name in plain text. Use invented names for testing.
+
+```json
+{"version":1,"product":"plate","options":{"text":"Māia","palette":"ocean","icon":""}}
+```
+
+The host owns its option names and maps them to model inputs in `product.ts`.
+The shared `createSession` helper accepts edits, ignores stale worker replies
+and enables export after the latest preview succeeds. A saved record stores
+editable settings. Archive the approved 3MF separately for exact reproduction.
+The full editor's JSON and share links use their existing formats.
+
+### Install in another Svelte 5 and Vite app
+
+Run `pnpm pack:designer --check` at the repository root after installing the workspace.
+This generates TypeScript declarations and builds the sample again in a temporary
+project using the archive. The check uses the local pnpm cache. Copy the resulting
+`build/textplate-designer-0.1.0.tgz` into the consuming project and run
+`pnpm add ./textplate-designer-0.1.0.tgz` there. Use the sample's worker and Vite
+configuration as a reference. Keep the bundled licence and font notices with
+any redistributed assets. The package contains source for Vite to compile.
+
+The full editor keeps its local build path so the standalone file works offline.
+If you copy `core.js` into another project, include the entire `engine/` directory
+beside it. The entry point re-exports those modules.
 
 ### Source map
 
 | File | Contents |
 | --- | --- |
-| `core.js` | Clipper bridge, text + emoji shaping, `simplifyPolys`, `weldContours`, `makeIcon` (emoji → outline), `buildModel`, `extrudePart`, STL/OBJ/3MF writers, `prepareScene` + canvas preview renderer |
-| `app.js` | UI wiring, throttled rebuild, quality scaling, orbit camera, downloads |
+| `core.js` | Public engine exports |
+| `engine/` | Geometry, typography, icons, model, meshes, rendering and file formats |
+| `designer/` | Shared Svelte layout, viewport, camera, gestures, model types and worker |
+| `editor/` | Advanced panel, layout, font and icon loading, preview scheduling, dimension overlays, sharing and file operations |
+| `app.js` | Mounts the editor and connects input events to the preview |
 | `config.js` | JSON config parsing, saved design restoration (file, saved session or link), legacy migration |
 | `share.js` | the design as a URL fragment, and a fragment back into a design |
 | `styles.css` | editor layout, themes, and responsive styles |
@@ -559,7 +614,7 @@ and fonts in `dist/textplate.html`.
 | `_harness.mjs` | shared browser task space for visual checks — reuse it, do not create spaces per run (that leaked 3.5 GB of renderers once) |
 | `_presets.mjs` | bakes `icons.js` (the icon picker's outlines) out of the font, with the same probes the app uses |
 | `icons.js` | **generated** — `ICON_GROUPS`, one SVG path per palette tile |
-| `build.mjs` | bundles JavaScript with esbuild and packages the standalone HTML |
+| `build.mjs` | bundles the editor with Vite and packages the standalone HTML |
 | `libs/` | clipper-lib 6.4.2, opentype.js 1.3.4, earcut 3.0.1, fflate 0.8.2, qrcode-generator 2.0.4 |
 | `../textplate/fonts/` | the bundled TTFs — the package ships them, the build inlines them from there |
 

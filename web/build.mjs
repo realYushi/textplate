@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * Bundle the app into a self-contained HTML file that opens from disk.
- * esbuild resolves the JavaScript modules. This script embeds the resulting
+ * Vite compiles the Svelte components and JavaScript. This script embeds the resulting
  * browser script, stylesheet, vendored libraries, fonts, logo and licences.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
-import { build } from "esbuild";
+import { build } from "vite";
 import { EMOJI_FONT, fontFiles } from "./fonts.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -60,16 +60,19 @@ console.log(
  * here, so the published root has to stay under that ceiling.
  */
 async function bundle(fontMap) {
-  const { outputFiles: [out] } = await build({
-    absWorkingDir: here,
-    entryPoints: ["app.js"],
-    bundle: true,
-    format: "iife",
-    charset: "utf8",
-    write: false,
-    define: { "import.meta.inlineFontUrls": JSON.stringify(fontMap) },
+  const [{ output }] = await build({
+    root: here,
+    logLevel: 'warn',
+    define: { 'import.meta.inlineFontUrls': JSON.stringify(fontMap) },
+    build: {
+      write: false,
+      lib: { entry: path.join(here, 'app.js'), formats: ['iife'], name: 'Textplate' },
+    },
   });
-  return out.text;
+  if (output.length !== 1 || output[0].type !== 'chunk') {
+    throw new Error('The offline editor must bundle into one script');
+  }
+  return output[0].code.replace(/<\/script/gi, '<\\/script');
 }
 const linkedFonts = Object.fromEntries(
   Object.entries(fontFiles).map(([name, file]) => [name, `./fonts/${file}`]),
@@ -79,9 +82,8 @@ const linkedScript = await bundle(linkedFonts); // faces fetched from ./fonts/
 const html = read("index.html");
 const stylesheetTag = '<link rel="stylesheet" href="styles.css">';
 const appTag = '<script type="module" src="app.js"></script>';
-const logoSrc = 'src="logo.png"';
 const iconTag = '<link rel="icon" type="image/png" href="logo.png">';
-for (const entry of [stylesheetTag, appTag, logoSrc, iconTag]) {
+for (const entry of [stylesheetTag, appTag, iconTag]) {
   if (!html.includes(entry)) throw new Error(`Missing build entry in index.html: ${entry}`);
 }
 const logoBytes = fs.readFileSync(path.join(here, "logo.png"));
@@ -137,7 +139,6 @@ if (unshipped.length) {
 }
 const notices = noticeFiles.map((file) => read(file).trimEnd()).join("\n\n");
 const page = (js) => html
-  .replace(logoSrc, `src="data:image/png;base64,${logo}"`)
   .replace(iconTag, `<link rel="icon" type="image/png" href="data:image/png;base64,${logo}">`)
   .replace(stylesheetTag, () => `<!--\n${notices}\n-->\n<style>\n${read("styles.css")}</style>`)
   .replace(/<script src="(libs\/[^"\n]+)"><\/script>/g,

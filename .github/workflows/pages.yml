@@ -33,11 +33,15 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install browser build dependencies
-        run: npm ci --prefix web
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
 
       - name: Build the app
-        run: npm run build --prefix web
+        run: pnpm build
+
+      - name: Check saved designs and preview revisions
+        run: node --experimental-strip-types --test examples/simple-designer/session.test.mjs
 
       - name: Check mesh generation
         run: node web/_test.mjs

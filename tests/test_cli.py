@@ -95,10 +95,10 @@ class TextplateCliTest(unittest.TestCase):
         # The app's copy of the number, read from its source: both front-ends
         # answering the same question differently is the bug this guards, and a
         # literal in this file would not notice one side moving.
-        with open(os.path.join(ROOT, "web", "core.js"), encoding="utf-8") as handle:
+        with open(os.path.join(ROOT, "web", "engine", "model.js"), encoding="utf-8") as handle:
             core = handle.read()
         found = re.search(r"^const THIN_STROKE_MM = ([\d.]+);", core, re.MULTILINE)
-        self.assertIsNotNone(found, "web/core.js has no THIN_STROKE_MM")
+        self.assertIsNotNone(found, "web/engine/model.js has no THIN_STROKE_MM")
         self.assertEqual(float(found.group(1)), THIN_STROKE_MM)
 
         thin = build(Config(text="Yushi", size_line1=1.2, size_line2=1.2, font=FONT))

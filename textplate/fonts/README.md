@@ -42,7 +42,7 @@ none of the faces is under a different licence.
 ## Adding a font
 
 Drop the TTF in this directory and add its family to the font table in
-`../../web/fonts.js`. The build (`npm run build` from `web/`) reports missing or
+`../../web/fonts.js`. The build (`pnpm build` from `web/`) reports missing or
 unlisted files. Add a row to the table above in the same commit, and add the
 face to `SHIPPED_FALLBACKS` in `textplate/text.py` if it should be one the
 fallback may pick.

@@ -1,11 +1,17 @@
 {
-  "name": "textplate-web",
+  "name": "@textplate/editor",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "dev": "vite"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.46.4",
+    "svelte-check": "^4",
+    "typescript": "^6",
+    "vite": "^8.4.2"
   }
 }
