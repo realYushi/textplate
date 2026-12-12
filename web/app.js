@@ -1536,10 +1536,12 @@ let panning = false;      // right-button drag (or two-finger scroll) moves the 
 cv.addEventListener("contextmenu", (e) => e.preventDefault());
 
 cv.addEventListener("pointerdown", (e) => {
+  if (sizeDragging) return;
   // A grip wins over the camera: it is a small target the user aimed at
   // deliberately, and orbiting when you meant to resize is the worse mistake.
-  if (e.button === 0 && gripAt(e.clientX, e.clientY)) {
-    beginSizeDrag(e);
+  const direction = e.button === 0 && !touchPts.size && gripAt(e.clientX, e.clientY);
+  if (direction) {
+    beginSizeDrag(e, direction);
     reveal();
     return;
   }
@@ -1571,7 +1573,7 @@ cv.addEventListener("pointerup", (e) => {
     // during the pinch, which reads as a glitch rather than a gesture.
     if (pinch && touchPts.size < 2) { pinch = null; dragging = false; cv.classList.remove("drag"); }
   }
-  if (sizeDragging) { endSizeDrag(e); dragging = false; panning = false; return; }
+  if (sizeDragging) return endSizeDrag(e);
   dragging = false; panning = false;
   cv.classList.remove("drag", "pan");
   try { cv.releasePointerCapture(e.pointerId); } catch { /* already released */ }
@@ -1579,7 +1581,7 @@ cv.addEventListener("pointerup", (e) => {
 });
 cv.addEventListener("pointercancel", (e) => {
   if (e && e.pointerType === "touch") { touchPts.delete(e.pointerId); pinch = null; }
-  if (sizeDragging) { endSizeDrag({ pointerId: -1 }); }
+  if (sizeDragging) return endSizeDrag(e);
   dragging = false; panning = false; cv.classList.remove("drag", "pan", "pinch");
 });
 cv.addEventListener("pointermove", (e) => {
@@ -2319,8 +2321,8 @@ function drawOverlay() {
 
   const off = 18;   // clearance beyond the projected silhouette
   // ---- width
-  const vb = { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 };
-  const W = dimLine(bl, br, lastGuide.all, off, vb);
+  const W = dimLine(bl, br, lastGuide.all, off, { x0: 8, y0: 8, x1: cssW - 8, y1: cssH - 8 });
+  lastGuide.widthLine = W;
   // While dragging, the width line ITSELF is the thing being dragged: stretch it
   // about its midpoint to the size the pointer is asking for, and label it with
   // that size. The geometry under it is one build behind on purpose — a rebuild
@@ -2590,90 +2592,53 @@ function roundRect(ctx, x, y, w, h, r) {
 
 /* ---- drag the width ------------------------------------------------------ */
 
-let sizeDragging = null;   // { vx, vy, len, startW, startX, startY }
+let sizeDragging = null;
 const GRIP_HIT_CSS = 14;
 
-/** Which grip is under this pointer, if any? */
 function gripAt(clientX, clientY) {
   if (!lastGuide || emptyModel) return null;
   const r = cv.getBoundingClientRect();
-  const x = clientX - r.left, y = clientY - r.top;
-  const line = widthLine();
-  for (const p of [line.a, line.c]) {
-    if (Math.hypot(p.x - x, p.y - y) <= GRIP_HIT_CSS) return { x: p.x, y: p.y };
-  }
-  return null;
+  const { a, c } = lastGuide.widthLine;
+  const distance = p => Math.hypot(p.x + r.left - clientX, p.y + r.top - clientY);
+  const left = distance(a), right = distance(c);
+  if (Math.min(left, right) > GRIP_HIT_CSS) return null;
+  return left < right ? -1 : 1;
 }
 
-/** The two ends of the drawn width dimension line, in overlay pixels. */
-function widthLine() {
-  const { bl, br, all } = lastGuide;
-  const W = dimLine(bl, br, all, 18, { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 });
-  return { a: W.a, c: W.c, d: W.d, len: W.len };
-}
-
-function beginSizeDrag(e) {
-  const { bl, br } = lastGuide;
+function beginSizeDrag(e, direction) {
+  const { a, c } = lastGuide.widthLine;
+  const dx = c.x - a.x, dy = c.y - a.y;
+  const startW = model.info.plateW;
+  // Both ends move about the centre, so one pixel at a grip changes the span by two.
+  const factor = direction * 2 * startW / Math.max(1, dx * dx + dy * dy);
   sizeDragging = {
-    vx: br.x - bl.x, vy: br.y - bl.y,
-    len: Math.max(1, Math.hypot(br.x - bl.x, br.y - bl.y)),
-    startW: model.info.plateW,
-    value: model.info.plateW,
-    startX: e.clientX, startY: e.clientY,
+    pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+    mmX: dx * factor, mmY: dy * factor, startW, value: startW,
   };
   cv.setPointerCapture(e.pointerId);
   cv.classList.add("pinch");
-  // Take the scale reference BEFORE the model changes size, so the rebuild on
-  // release lands on a canvas where the new size is actually bigger.
-  pinFit();
-  reveal();
 }
 
-/**
- * Dragging the size handle moves the DIMENSION LINE, not the model.
- *
- * Changing the size live means a full rebuild per pointer move — three of them
- * per frame in object mode, because the width is solved by measurement — and
- * every one of those rebuilds throws away the geometry the user is looking at.
- * The line is what the user is actually aiming: it follows the pointer for free,
- * the number updates, and the model is rebuilt ONCE on release.
- *
- * The drag preview is drawn by offsetting the width line's ends along their own
- * axis, so it stays parallel and stays where the grip is.
- */
 function moveSizeDrag(e) {
   const d = sizeDragging;
-  if (!d) return;
-  const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
-  // Travel ALONG the projected width axis, so the line grows in the direction it
-  // points no matter how the model is turned.
-  const along = (dx * d.vx + dy * d.vy) / d.len;
-  const perPx = d.startW / d.len;
-  d.value = Math.max(6, Math.min(300, Math.round((d.startW + along * perPx) * 10) / 10));
-  drawOverlay();   // the overlay reads d.value; no rebuild, no re-raster
+  if (e.pointerId !== d.pointerId) return;
+  const value = d.startW + (e.clientX - d.startX) * d.mmX + (e.clientY - d.startY) * d.mmY;
+  d.value = Math.max(6, Math.min(300, Math.round(value * 10) / 10));
+  drawOverlay();
 }
 
 function endSizeDrag(e) {
   const d = sizeDragging;
-  if (!d) return;
+  if (e.pointerId !== d.pointerId) return;
   sizeDragging = null;
   cv.classList.remove("pinch");
-  try { cv.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
-  interacting = false;
-  // One build, on release. If the drag never moved, nothing is rebuilt and no
-  // target is pinned — a click on the handle must not silently change the
-  // design's scale mode.
-  if (d.value && Math.abs(d.value - d.startW) > 0.05) {
-    cfg.targetWidth = d.value;
+  if (e.type === "pointerup" && Math.abs(d.value - d.startW) > 0.05) {
     cfg.scaleMode = "object";
-    sizeGesture = true;
-    scheduleBuild(false, 0);
+    setTarget("w", d.value);
   } else {
     drawOverlay();
   }
 }
-
-let dragPending = false;
 
 /* --------------------------------------------------------------- download */
 
