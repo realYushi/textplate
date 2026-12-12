@@ -246,19 +246,10 @@ slightly higher ambient so the underside of the plate does not go flat.
   multi-material printer is the second colour sitting flush in the groove.
   `inlay: true` fills it with the text colour; turn it off for a single-filament
   print.
-- **Size on the canvas** — the preview draws a dimension guide: the width along
-  the footprint's long edge and the depth along the short one, each a dashed
-  line outside the silhouette with its measurement in a chip. Both ends of the
-  width line are grips (drag them to resize), and double-clicking the width chip
-  types an exact one. The guide uses the renderer's own projection — a second,
-  plausible-looking projection would agree at the default angle and drift at
-  others, which reads as "the handle is not where I grabbed it".
-- **All three dimensions, on the canvas and editable** — width, depth and
-  thickness each get a dashed dimension line and a chip. Double-click any chip
-  and type an exact value; the other two follow, because they are measures of
-  the same uniformly scaled piece. The footprint rectangle is drawn as well —
-  the width line alone answers "how long is it", not "how much did the depth
-  grow", which is the actual question when scaling a flat part.
+- **Size on the canvas**. Drag either end of the width line to resize the plate.
+  Double-click or double-tap a measurement to enter a value in millimetres.
+  The other dimensions scale with it. On narrow canvases, the width, depth and
+  height appear in a row above the model. Height includes the raised lettering.
 - **Exact width** — dragging a grip or typing into the width chip hits a target
   in both directions (`48` shrinks or grows the piece to exactly 48.0 mm), and
   `⌥←` / `⌥→` step it a whole millimetre at a time. That is a solve, not a scale
@@ -514,6 +505,22 @@ node _test.mjs                  # build 22 variants + 40 icons, assert watertigh
 npm run build                   # regenerate dist/textplate.html after npm ci
 node _presets.mjs               # regenerate icons.js after editing the palette
 ```
+
+### Check mobile editing and export
+
+Run these commands from the repository root with Ego Lite and `unzip` installed.
+
+```bash
+npm run build --prefix web
+python3 -m http.server 8176 --bind 127.0.0.1 --directory web/dist
+```
+
+In a second terminal, run `ego-browser nodejs < web/_browser.mjs`.
+The test edits a 60 mm plate, rolls the icon palette, and switches between
+phone and desktop layouts. It checks the title and mesh width in the downloaded
+3MF. Stop the server with Ctrl+C when you finish.
+
+### Regenerate the icon palette
 
 `icons.js` is generated, never edited by hand: `_presets.mjs` bakes the picker's
 outlines out of the font (and `node _presets.mjs --check` fails if they are
