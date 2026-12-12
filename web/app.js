@@ -1536,10 +1536,12 @@ let panning = false;      // right-button drag (or two-finger scroll) moves the 
 cv.addEventListener("contextmenu", (e) => e.preventDefault());
 
 cv.addEventListener("pointerdown", (e) => {
+  if (sizeDragging) return;
   // A grip wins over the camera: it is a small target the user aimed at
   // deliberately, and orbiting when you meant to resize is the worse mistake.
-  if (e.button === 0 && gripAt(e.clientX, e.clientY)) {
-    beginSizeDrag(e);
+  const direction = e.button === 0 && !touchPts.size && gripAt(e.clientX, e.clientY);
+  if (direction) {
+    beginSizeDrag(e, direction);
     reveal();
     return;
   }
@@ -1571,7 +1573,7 @@ cv.addEventListener("pointerup", (e) => {
     // during the pinch, which reads as a glitch rather than a gesture.
     if (pinch && touchPts.size < 2) { pinch = null; dragging = false; cv.classList.remove("drag"); }
   }
-  if (sizeDragging) { endSizeDrag(e); dragging = false; panning = false; return; }
+  if (sizeDragging) return endSizeDrag(e);
   dragging = false; panning = false;
   cv.classList.remove("drag", "pan");
   try { cv.releasePointerCapture(e.pointerId); } catch { /* already released */ }
@@ -1579,7 +1581,7 @@ cv.addEventListener("pointerup", (e) => {
 });
 cv.addEventListener("pointercancel", (e) => {
   if (e && e.pointerType === "touch") { touchPts.delete(e.pointerId); pinch = null; }
-  if (sizeDragging) { endSizeDrag({ pointerId: -1 }); }
+  if (sizeDragging) return endSizeDrag(e);
   dragging = false; panning = false; cv.classList.remove("drag", "pan", "pinch");
 });
 cv.addEventListener("pointermove", (e) => {
@@ -1957,11 +1959,14 @@ function applySplit(next, save = true) {
     // its own grid track, so it MOVES while being dragged — reading the pointer
     // against its live rect would feed the drag its own output and the boundary
     // would run away from the cursor.
+    const app = g.parentElement.getBoundingClientRect();
+    const handle = g.getBoundingClientRect();
     drag = {
       id: e.pointerId,
       stacked: isStacked(),
       x: e.clientX, y: e.clientY,
-      sidePx: split.sidePx, stagePct: split.stagePct,
+      sidePx: handle.left - app.left,
+      stagePct: 100 * (handle.top - app.top) / app.height,
     };
   });
 
@@ -2212,15 +2217,7 @@ function guideScreen(cssW, cssH) {
   };
 }
 
-/**
- * Place a dimension line outside the projected silhouette.
- *
- * `dir` is the screen-space direction of the edge being measured; the line is
- * pushed out along its normal until it clears every projected corner, then the
- * two end points are slid onto that line. Returns the segment plus its outward
- * normal, which the drag also uses.
- */
-function dimLine(p1, p2, all, off, bounds, clearHull = true) {
+function dimLine({ bl: p1, br: p2, all, w, h }, off) {
   let dx = p2.x - p1.x, dy = p2.y - p1.y;
   const len = Math.hypot(dx, dy) || 1;
   dx /= len; dy /= len;
@@ -2234,50 +2231,19 @@ function dimLine(p1, p2, all, off, bounds, clearHull = true) {
     if (t > nmax) nmax = t;
   }
   const midT = ((p1.x + p2.x) / 2) * nx + ((p1.y + p2.y) / 2) * ny;
-  if (midT - nmin < nmax - midT) { nx = -nx; ny = -ny; }
-  // Push past the far extreme, so the line never crosses the piece. The
-  // extremes are per-END, not global: measuring the edge's two corners against
-  // the silhouette's global far side puts the line a long way out at one end
-  // and against the part at the other whenever the axes are not screen-aligned.
-  // ONE offset for the whole line: the dimension line must stay PARALLEL to the
-  // edge it measures. Sizing each end against its own nearest corners let the
-  // two ends sit at different distances, and the segment then sagged back
-  // across the piece in the middle.
-  // `clearHull`: push past the OUTERMOST projected vertex, so the line cannot
-  // cross the text bumps. Right for the long width edge; wrong for a short side
-  // edge, where the hull's far corner is most of the canvas away and the line
-  // ends up as a diagonal through empty space.
-  // Both ends must move by the SAME distance along the normal, or the segment
-  // stops being parallel to the edge it measures. Projecting each end onto a
-  // shared `far` and then adding `off` does NOT do that when the two ends sit at
-  // different projections — the difference is exactly what tilts the line, which
-  // is how the depth line became a diagonal to the corner of the canvas.
-  let d1 = off, d2 = off;
-  if (clearHull) {
-    let far = -Infinity;
-    for (const q of all) { const t = q.x * nx + q.y * ny; if (t > far) far = t; }
-    far += off;
-    d1 = far - (p1.x * nx + p1.y * ny);
-    d2 = far - (p2.x * nx + p2.y * ny);
-  }
-  let a = { x: p1.x + nx * d1, y: p1.y + ny * d1 };
-  let c = { x: p2.x + nx * d2, y: p2.y + ny * d2 };
-  // On a short viewport there is no room outside the piece: the renderer fits
-  // the model to 90% of the canvas, and the guide needs that last 10% plus 18
-  // px that are not there. Slide the line back inside the canvas, keeping it
-  // parallel — a dimension drawn off-screen is worse than one drawn close.
-  if (bounds) {
-    const over = Math.max(0,
-      Math.max(bounds.x0 - a.x, bounds.x0 - c.x),
-      Math.max(a.x - bounds.x1, c.x - bounds.x1),
-      Math.max(bounds.y0 - a.y, bounds.y0 - c.y),
-      Math.max(a.y - bounds.y1, c.y - bounds.y1));
-    if (over > 0) {
-      a = { x: a.x + nx * -over, y: a.y + ny * -over };
-      c = { x: c.x + nx * -over, y: c.y + ny * -over };
-    }
-  }
-  return { a, c, n: { x: nx, y: ny }, d: { x: dx, y: dy }, len };
+  const offset = midT - nmin < nmax - midT ? nmin - midT - off : nmax - midT + off;
+  const a = { x: p1.x + nx * offset, y: p1.y + ny * offset };
+  const c = { x: p2.x + nx * offset, y: p2.y + ny * offset };
+  // Keep the grips in reach without changing the angle of the width line.
+  const margin = 8;
+  const scale = Math.min(1,
+    Math.max(0, w - 2 * margin) / Math.max(1, Math.abs(c.x - a.x)),
+    Math.max(0, h - 2 * margin) / Math.max(1, Math.abs(c.y - a.y)));
+  const hx = (c.x - a.x) * scale / 2, hy = (c.y - a.y) * scale / 2;
+  const centre = (mid, size, inset) => Math.max(inset, Math.min(size - inset, mid));
+  const mx = centre((a.x + c.x) / 2, w, margin + Math.abs(hx));
+  const my = centre((a.y + c.y) / 2, h, margin + Math.abs(hy));
+  return { a: { x: mx - hx, y: my - hy }, c: { x: mx + hx, y: my + hy } };
 }
 
 let lastGuide = null;
@@ -2319,8 +2285,8 @@ function drawOverlay() {
 
   const off = 18;   // clearance beyond the projected silhouette
   // ---- width
-  const vb = { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 };
-  const W = dimLine(bl, br, lastGuide.all, off, vb);
+  const W = dimLine(lastGuide, off);
+  lastGuide.widthLine = W;
   // While dragging, the width line ITSELF is the thing being dragged: stretch it
   // about its midpoint to the size the pointer is asking for, and label it with
   // that size. The geometry under it is one build behind on purpose — a rebuild
@@ -2590,90 +2556,53 @@ function roundRect(ctx, x, y, w, h, r) {
 
 /* ---- drag the width ------------------------------------------------------ */
 
-let sizeDragging = null;   // { vx, vy, len, startW, startX, startY }
+let sizeDragging = null;
 const GRIP_HIT_CSS = 14;
 
-/** Which grip is under this pointer, if any? */
 function gripAt(clientX, clientY) {
   if (!lastGuide || emptyModel) return null;
   const r = cv.getBoundingClientRect();
-  const x = clientX - r.left, y = clientY - r.top;
-  const line = widthLine();
-  for (const p of [line.a, line.c]) {
-    if (Math.hypot(p.x - x, p.y - y) <= GRIP_HIT_CSS) return { x: p.x, y: p.y };
-  }
-  return null;
+  const { a, c } = lastGuide.widthLine;
+  const distance = p => Math.hypot(p.x + r.left - clientX, p.y + r.top - clientY);
+  const left = distance(a), right = distance(c);
+  if (Math.min(left, right) > GRIP_HIT_CSS) return null;
+  return left < right ? -1 : 1;
 }
 
-/** The two ends of the drawn width dimension line, in overlay pixels. */
-function widthLine() {
-  const { bl, br, all } = lastGuide;
-  const W = dimLine(bl, br, all, 18, { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 });
-  return { a: W.a, c: W.c, d: W.d, len: W.len };
-}
-
-function beginSizeDrag(e) {
-  const { bl, br } = lastGuide;
+function beginSizeDrag(e, direction) {
+  const { a, c } = lastGuide.widthLine;
+  const dx = c.x - a.x, dy = c.y - a.y;
+  const startW = model.info.plateW;
+  // Both ends move about the centre, so one pixel at a grip changes the span by two.
+  const factor = direction * 2 * startW / Math.max(1, dx * dx + dy * dy);
   sizeDragging = {
-    vx: br.x - bl.x, vy: br.y - bl.y,
-    len: Math.max(1, Math.hypot(br.x - bl.x, br.y - bl.y)),
-    startW: model.info.plateW,
-    value: model.info.plateW,
-    startX: e.clientX, startY: e.clientY,
+    pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+    mmX: dx * factor, mmY: dy * factor, startW, value: startW,
   };
   cv.setPointerCapture(e.pointerId);
   cv.classList.add("pinch");
-  // Take the scale reference BEFORE the model changes size, so the rebuild on
-  // release lands on a canvas where the new size is actually bigger.
-  pinFit();
-  reveal();
 }
 
-/**
- * Dragging the size handle moves the DIMENSION LINE, not the model.
- *
- * Changing the size live means a full rebuild per pointer move — three of them
- * per frame in object mode, because the width is solved by measurement — and
- * every one of those rebuilds throws away the geometry the user is looking at.
- * The line is what the user is actually aiming: it follows the pointer for free,
- * the number updates, and the model is rebuilt ONCE on release.
- *
- * The drag preview is drawn by offsetting the width line's ends along their own
- * axis, so it stays parallel and stays where the grip is.
- */
 function moveSizeDrag(e) {
   const d = sizeDragging;
-  if (!d) return;
-  const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
-  // Travel ALONG the projected width axis, so the line grows in the direction it
-  // points no matter how the model is turned.
-  const along = (dx * d.vx + dy * d.vy) / d.len;
-  const perPx = d.startW / d.len;
-  d.value = Math.max(6, Math.min(300, Math.round((d.startW + along * perPx) * 10) / 10));
-  drawOverlay();   // the overlay reads d.value; no rebuild, no re-raster
+  if (e.pointerId !== d.pointerId) return;
+  const value = d.startW + (e.clientX - d.startX) * d.mmX + (e.clientY - d.startY) * d.mmY;
+  d.value = Math.max(6, Math.min(300, Math.round(value * 10) / 10));
+  drawOverlay();
 }
 
 function endSizeDrag(e) {
   const d = sizeDragging;
-  if (!d) return;
+  if (e.pointerId !== d.pointerId) return;
   sizeDragging = null;
   cv.classList.remove("pinch");
-  try { cv.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
-  interacting = false;
-  // One build, on release. If the drag never moved, nothing is rebuilt and no
-  // target is pinned — a click on the handle must not silently change the
-  // design's scale mode.
-  if (d.value && Math.abs(d.value - d.startW) > 0.05) {
-    cfg.targetWidth = d.value;
+  if (e.type === "pointerup" && Math.abs(d.value - d.startW) > 0.05) {
     cfg.scaleMode = "object";
-    sizeGesture = true;
-    scheduleBuild(false, 0);
+    setTarget("w", d.value);
   } else {
     drawOverlay();
   }
 }
-
-let dragPending = false;
 
 /* --------------------------------------------------------------- download */
 

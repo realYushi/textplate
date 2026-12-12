@@ -19,7 +19,35 @@ try {
   await page.waitForFunction(() => document.querySelector('#btn3mf').disabled);
   await page.fill('#text', 'Mia');
   await page.waitForFunction(() => !document.querySelector('#btn3mf').disabled && window.__kgChips().length === 3);
-  const { x, y } = await page.evaluate(() => window.__kgChips().find(c => c.axis === 'w'));
+  const measurement = axis => page.evaluate(axis => window.__kgChips().find(c => c.axis === axis), axis);
+  const edit = async axis => {
+    const { x, y } = await measurement(axis);
+    await page.dblclick('#cv', { position: { x, y } });
+    await page.waitForSelector('#diminput', { state: 'visible' });
+    return page.evaluate(() => document.querySelector('#diminput').valueAsNumber);
+  };
+  await edit('z');
+  await page.fill('#diminput', '4');
+  await page.press('#diminput', 'Enter');
+  let width = await edit('w');
+  await page.press('#diminput', 'Escape');
+  for (const side of [0, 1]) {
+    const ends = await page.evaluate(() => window.__kgGrip());
+    const start = ends[side], opposite = ends[1 - side];
+    const end = { x: start.x + (opposite.x - start.x) / 10, y: start.y + (opposite.y - start.y) / 10 };
+    const touch = (type, ...touchPoints) => page.cdp('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', start);
+    await touch('touchMove', end);
+    const preview = await page.evaluate(i => window.__kgGrip()[i], side);
+    await touch('touchEnd');
+    const actual = await edit('w');
+    await page.press('#diminput', 'Escape');
+    const label = side ? 'right' : 'left';
+    assert.ok(Math.hypot(preview.x - end.x, preview.y - end.y) < 2, label + ' grip did not follow the drag');
+    assert.ok(Math.abs(actual - width * 0.8) < 0.2, label + ' drag did not keep the preview width');
+    width = actual;
+  }
+  const { x, y } = await measurement('w');
   for (let tap = 0; tap < 2; tap++) {
     await page.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await page.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -27,6 +55,10 @@ try {
   await page.waitForSelector('#diminput', { state: 'visible' });
   await page.fill('#diminput', '60');
   await page.press('#diminput', 'Enter');
+  assert.equal(await edit('w'), 60);
+  await page.press('#diminput', 'Escape');
+  const grips = await page.evaluate(() => window.__kgGrip());
+  assert.ok(grips.every(p => p.x >= 6 && p.x <= 314), 'Width grip clipped after enlargement');
   const slots = () => page.evaluate(() => [...document.querySelectorAll('.iconslot')].map(s => s.ariaLabel));
   const tiles = () => page.evaluate(() => [...document.querySelectorAll('#iconpick button')].map(b => b.dataset.icon));
   const before = await slots();
@@ -48,6 +80,14 @@ try {
       return !!button.closest(w > 880 ? '.bar' : '.brand') && box.width > 0 && box.right <= w && box.bottom <= innerHeight;
     }, w);
   }
+  await resize(667, 375);
+  const divider = () => page.evaluate(() => document.querySelector('#gutter').getBoundingClientRect().top);
+  const top = await divider();
+  await page.mouse.move(180, top + 12);
+  await page.mouse.down();
+  await page.mouse.move(180, top - 18);
+  await page.mouse.up();
+  assert.ok(Math.abs(await divider() - (top - 30)) < 1, 'Landscape divider did not follow the pointer');
   const pending = page.waitForEvent('download', { timeout: 15000 });
   await page.click('#btn3mf');
   const download = await pending;
