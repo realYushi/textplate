@@ -1959,11 +1959,14 @@ function applySplit(next, save = true) {
     // its own grid track, so it MOVES while being dragged — reading the pointer
     // against its live rect would feed the drag its own output and the boundary
     // would run away from the cursor.
+    const app = g.parentElement.getBoundingClientRect();
+    const handle = g.getBoundingClientRect();
     drag = {
       id: e.pointerId,
       stacked: isStacked(),
       x: e.clientX, y: e.clientY,
-      sidePx: split.sidePx, stagePct: split.stagePct,
+      sidePx: handle.left - app.left,
+      stagePct: 100 * (handle.top - app.top) / app.height,
     };
   });
 
@@ -2214,15 +2217,7 @@ function guideScreen(cssW, cssH) {
   };
 }
 
-/**
- * Place a dimension line outside the projected silhouette.
- *
- * `dir` is the screen-space direction of the edge being measured; the line is
- * pushed out along its normal until it clears every projected corner, then the
- * two end points are slid onto that line. Returns the segment plus its outward
- * normal, which the drag also uses.
- */
-function dimLine(p1, p2, all, off, bounds, clearHull = true) {
+function dimLine({ bl: p1, br: p2, all, w, h }, off) {
   let dx = p2.x - p1.x, dy = p2.y - p1.y;
   const len = Math.hypot(dx, dy) || 1;
   dx /= len; dy /= len;
@@ -2236,50 +2231,19 @@ function dimLine(p1, p2, all, off, bounds, clearHull = true) {
     if (t > nmax) nmax = t;
   }
   const midT = ((p1.x + p2.x) / 2) * nx + ((p1.y + p2.y) / 2) * ny;
-  if (midT - nmin < nmax - midT) { nx = -nx; ny = -ny; }
-  // Push past the far extreme, so the line never crosses the piece. The
-  // extremes are per-END, not global: measuring the edge's two corners against
-  // the silhouette's global far side puts the line a long way out at one end
-  // and against the part at the other whenever the axes are not screen-aligned.
-  // ONE offset for the whole line: the dimension line must stay PARALLEL to the
-  // edge it measures. Sizing each end against its own nearest corners let the
-  // two ends sit at different distances, and the segment then sagged back
-  // across the piece in the middle.
-  // `clearHull`: push past the OUTERMOST projected vertex, so the line cannot
-  // cross the text bumps. Right for the long width edge; wrong for a short side
-  // edge, where the hull's far corner is most of the canvas away and the line
-  // ends up as a diagonal through empty space.
-  // Both ends must move by the SAME distance along the normal, or the segment
-  // stops being parallel to the edge it measures. Projecting each end onto a
-  // shared `far` and then adding `off` does NOT do that when the two ends sit at
-  // different projections — the difference is exactly what tilts the line, which
-  // is how the depth line became a diagonal to the corner of the canvas.
-  let d1 = off, d2 = off;
-  if (clearHull) {
-    let far = -Infinity;
-    for (const q of all) { const t = q.x * nx + q.y * ny; if (t > far) far = t; }
-    far += off;
-    d1 = far - (p1.x * nx + p1.y * ny);
-    d2 = far - (p2.x * nx + p2.y * ny);
-  }
-  let a = { x: p1.x + nx * d1, y: p1.y + ny * d1 };
-  let c = { x: p2.x + nx * d2, y: p2.y + ny * d2 };
-  // On a short viewport there is no room outside the piece: the renderer fits
-  // the model to 90% of the canvas, and the guide needs that last 10% plus 18
-  // px that are not there. Slide the line back inside the canvas, keeping it
-  // parallel — a dimension drawn off-screen is worse than one drawn close.
-  if (bounds) {
-    const over = Math.max(0,
-      Math.max(bounds.x0 - a.x, bounds.x0 - c.x),
-      Math.max(a.x - bounds.x1, c.x - bounds.x1),
-      Math.max(bounds.y0 - a.y, bounds.y0 - c.y),
-      Math.max(a.y - bounds.y1, c.y - bounds.y1));
-    if (over > 0) {
-      a = { x: a.x + nx * -over, y: a.y + ny * -over };
-      c = { x: c.x + nx * -over, y: c.y + ny * -over };
-    }
-  }
-  return { a, c, n: { x: nx, y: ny }, d: { x: dx, y: dy }, len };
+  const offset = midT - nmin < nmax - midT ? nmin - midT - off : nmax - midT + off;
+  const a = { x: p1.x + nx * offset, y: p1.y + ny * offset };
+  const c = { x: p2.x + nx * offset, y: p2.y + ny * offset };
+  // Keep the grips in reach without changing the angle of the width line.
+  const margin = 8;
+  const scale = Math.min(1,
+    Math.max(0, w - 2 * margin) / Math.max(1, Math.abs(c.x - a.x)),
+    Math.max(0, h - 2 * margin) / Math.max(1, Math.abs(c.y - a.y)));
+  const hx = (c.x - a.x) * scale / 2, hy = (c.y - a.y) * scale / 2;
+  const centre = (mid, size, inset) => Math.max(inset, Math.min(size - inset, mid));
+  const mx = centre((a.x + c.x) / 2, w, margin + Math.abs(hx));
+  const my = centre((a.y + c.y) / 2, h, margin + Math.abs(hy));
+  return { a: { x: mx - hx, y: my - hy }, c: { x: mx + hx, y: my + hy } };
 }
 
 let lastGuide = null;
@@ -2321,7 +2285,7 @@ function drawOverlay() {
 
   const off = 18;   // clearance beyond the projected silhouette
   // ---- width
-  const W = dimLine(bl, br, lastGuide.all, off, { x0: 8, y0: 8, x1: cssW - 8, y1: cssH - 8 });
+  const W = dimLine(lastGuide, off);
   lastGuide.widthLine = W;
   // While dragging, the width line ITSELF is the thing being dragged: stretch it
   // about its midpoint to the size the pointer is asking for, and label it with
