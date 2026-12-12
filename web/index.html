@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>TextPlate — 3D text plate maker</title>
 <meta name="description" content="Offline, in-browser generator for multi-colour 3D-printable text plates: keychains, tags, nameplates.">
 
@@ -58,7 +58,7 @@
            and the announced expanded state are the browser's job, and a hand
            rolled accordion has to re-earn all three. -->
       <details class="sec" data-sec="text" open>
-        <summary>Text <em>↵ new line · ⌘↵ apply</em></summary>
+        <summary>Text <em>↵ new line<span class="keyhint"> · ⌘↵ apply</span></em></summary>
         <!-- Seeded with a two-line example, emoji included. A single word
              default taught only that the box takes a word: two lines, an
              emoji in the text and the line-break key were all discoverable
@@ -148,7 +148,7 @@
         </div>
         <div class="iconpick" id="iconpick" role="group" aria-label="Icon presets"></div>
         <p class="note">
-          Click a side, then a shape. Any of the four can be left empty. Something else? Paste any emoji below — a family and a flag work too, or <a href="https://getemoji.com/" target="_blank" rel="noopener noreferrer">browse getemoji</a>.
+          Choose a side, then a shape. Any of the four can be left empty. Something else? Paste any emoji below — a family and a flag work too, or <a href="https://getemoji.com/" target="_blank" rel="noopener noreferrer">browse getemoji</a>.
         </p>
         <div id="iconopts">
           <div class="row2">
@@ -281,11 +281,6 @@
 
   <main class="stage">
     <div class="bar">
-      <!-- The file, and nothing else. The build report (parts, triangles, ms)
-           used to sit on the left; it was a log line standing on top of the
-           thing you are looking at. A failed build says so in the warning box
-           instead, next to every other thing that needs saying. -->
-      <div class="spacer"></div>
       <button class="btn" id="btnStl" title="All parts merged, for slicers without multi-material 3MF">STL</button>
       <button class="btn" id="btnObj" title="Colour groups, for Blender and PrusaSlicer">OBJ</button>
       <!-- The config file, not the mesh. Loading one restores every control, so

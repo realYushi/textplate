@@ -13,7 +13,7 @@
  *                                    drags it drops to 1× resolution
  */
 import {
-  DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview,
+  DEFAULTS, buildModel, extrudePart, mergeMeshes, prepareScene, renderPreview, screenGuide,
   toBinarySTL, toOBJ, toMTL, to3MF, hexRgb, ICONS, iconText, iconIsWord, hasEmoji,
   iconSlots, cleanIcons, hasIcons, ICON_SIDES,
   PLACEHOLDER_TEXT, autoFit, toPython,
@@ -1732,7 +1732,7 @@ cv.addEventListener("dblclick", (e) => {
   const x = e.clientX - r.left, y = e.clientY - r.top;
   let best = null, bestD = 16;
   for (const d of dimHit) {
-    const dd = Math.hypot(d.x - x, d.y - y);
+    const dd = Math.hypot(Math.max(0, Math.abs(d.x - x) - d.halfWidth), d.y - y);
     if (dd < bestD) { bestD = dd; best = d; }
   }
   if (best) { openDimEditor(best.axis, best); return; }
@@ -1861,6 +1861,7 @@ let frameBusy = false;
  * stopping at the edge of it.
  */
 const SPLIT_KEY = "textplate.split";
+const DEFAULT_SPLIT = { sidePx: 316, stagePct: 46 };
 const SIDE_MIN = 240, SIDE_MAX = 560;
 const STAGE_MIN = 20, STAGE_MAX = 80;
 
@@ -1890,12 +1891,12 @@ function readSplit() {
       // panel down to 240 and SAVE it, quietly losing the desktop preference.
       // The per-viewport bound is applied where it is used, in applySplit.
       const sidePx = Number.isFinite(v.sidePx)
-        ? Math.max(SIDE_MIN, Math.min(SIDE_MAX, v.sidePx)) : 316;
-      const stagePct = Number.isFinite(v.stagePct) ? clampStagePct(v.stagePct) : 58;
+        ? Math.max(SIDE_MIN, Math.min(SIDE_MAX, v.sidePx)) : DEFAULT_SPLIT.sidePx;
+      const stagePct = Number.isFinite(v.stagePct) ? clampStagePct(v.stagePct) : DEFAULT_SPLIT.stagePct;
       return { sidePx, stagePct };
     }
   } catch { /* private mode */ }
-  return { sidePx: 316, stagePct: 58 };
+  return DEFAULT_SPLIT;
 }
 
 let split = readSplit();
@@ -1924,17 +1925,14 @@ function applySplit(next, save = true) {
   const g = $("gutter");
   if (g) {
     const shownPx = clampSidePx(split.sidePx);
-    // The bounds are the ones the keys actually obey, converted to this
-    // viewport, not a fixed 0-100: a control whose aria-valuemax says 100 while
-    // the arrow key stops at 80 is lying to the assistive technology reading it.
-    const lo = Math.round((SIDE_MIN / Math.max(1, window.innerWidth)) * 100);
-    const hi = Math.round((sideCeiling() / Math.max(1, window.innerWidth)) * 100);
-    const now = Math.round((shownPx / Math.max(1, window.innerWidth)) * 100);
-    g.setAttribute("aria-valuemin", String(lo));
-    g.setAttribute("aria-valuemax", String(hi));
+    const stacked = isStacked();
+    const percent = px => Math.round(px * 100 / Math.max(1, window.innerWidth));
+    const now = stacked ? Math.round(split.stagePct) : percent(shownPx);
+    g.setAttribute("aria-valuemin", String(stacked ? STAGE_MIN : percent(SIDE_MIN)));
+    g.setAttribute("aria-valuemax", String(stacked ? STAGE_MAX : percent(sideCeiling())));
     g.setAttribute("aria-valuenow", String(now));
-    g.setAttribute("aria-orientation", isStacked() ? "horizontal" : "vertical");
-    g.setAttribute("aria-valuetext", `${Math.round(shownPx)} px panel, ${Math.round(split.stagePct)}% canvas`);
+    g.setAttribute("aria-orientation", stacked ? "horizontal" : "vertical");
+    g.setAttribute("aria-valuetext", stacked ? `${now}% canvas` : `${Math.round(shownPx)} px panel`);
   }
   if (save) {
     try { localStorage.setItem(SPLIT_KEY, JSON.stringify(split)); } catch { /* private mode */ }
@@ -2023,7 +2021,7 @@ function applySplit(next, save = true) {
   // uses for its camera.
   g.addEventListener("dblclick", () => {
     try { localStorage.removeItem(SPLIT_KEY); } catch { /* private mode */ }
-    applySplit({ sidePx: 316, stagePct: 58 });
+    applySplit(DEFAULT_SPLIT, false);
     dirty = true;
   });
 
@@ -2035,32 +2033,19 @@ function applySplit(next, save = true) {
   const secondary = ["btnStl", "btnObj", "btnCfgSave", "btnCfgLoad"].map((id) => $(id));
   const beerLink = $("bmcLink");
 
-  // Move the same nodes so their handlers and state survive a resize: the
-  // export and Share go to the brand row, the pill goes to the licence line at
-  // the end of the panel, and the other formats go into the Files section,
-  // because the bar is display:none once the layout stacks and a control nobody
-  // can reach is not a control.
-  function place(node, parent, before) {
-    if (!node || !parent) return;
-    if (node.parentElement === parent && node.nextElementSibling === before) return;
-    const hadFocus = document.activeElement === node;
-    parent.insertBefore(node, before);
-    if (hadFocus) node.focus({ preventScroll: true });
-  }
-
   function positionExportRow() {
-    if (isStacked()) {
-      // Share first, so the primary action keeps the corner of the row.
-      place(beerLink, $("licRow"), null);
-      place(shareButton, brandActs, null);
-      place(generateButton, brandActs, null);
-      for (const node of secondary) place(node, fileRow, null);
+    const stacked = isStacked();
+    const target = stacked ? brandActs : stageBar;
+    if (generateButton.parentElement === target) return;
+    const focused = document.activeElement;
+    if (stacked) {
+      $("licRow").append(beerLink);
+      fileRow.append(...secondary);
     } else {
-      for (const node of secondary) place(node, stageBar, beerLink);
-      place(beerLink, stageBar, shareButton);
-      place(shareButton, stageBar, generateButton);
-      place(generateButton, stageBar, null);
+      stageBar.append(...secondary, beerLink);
     }
+    target.append(shareButton, generateButton);
+    if (focused !== document.activeElement) focused?.focus({ preventScroll: true });
   }
 
   applySplit(split, false);
@@ -2126,6 +2111,11 @@ let ovW = 0, ovH = 0;
 // Where each dimension chip ended up, so a double-click can open the editor for
 // the number the pointer is actually on.
 const dimHit = [];
+const DIMENSIONS = {
+  w: { column: -1, label: "Width" },
+  h: { column: 0, label: "Depth" },
+  z: { column: 1, label: "Height" },
+};
 
 function resizeOverlay() {
   // Backing store at device resolution, but ALL geometry below is in CSS
@@ -2313,11 +2303,24 @@ function drawOverlay() {
   octx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
   octx.textBaseline = "middle";
 
+  const compact = cssW < 540;
+  ov.parentElement.classList.toggle("compact-dimensions", compact);
+  if (compact) octx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+  function dimension(axis, value, x, y) {
+    let text = value.toFixed(1) + " mm";
+    if (compact) {
+      const { column, label } = DIMENSIONS[axis];
+      x = cssW / 2 + column * Math.min(cssW / 3, 112);
+      y = 22;
+      text = label + " " + text;
+    }
+    dimHit.push({ axis, ...chip(octx, x, y, text, dpr) });
+  }
+
   const off = 18;   // clearance beyond the projected silhouette
   // ---- width
   const vb = { x0: 6, y0: 6, x1: lastGuide.w - 6, y1: lastGuide.h - 6 };
   const W = dimLine(bl, br, lastGuide.all, off, vb);
-  const W0 = W;   // the overflow notice anchors to this chip
   // While dragging, the width line ITSELF is the thing being dragged: stretch it
   // about its midpoint to the size the pointer is asking for, and label it with
   // that size. The geometry under it is one build behind on purpose — a rebuild
@@ -2352,8 +2355,7 @@ function drawOverlay() {
   lineDashed(octx, wa, wc, halo, 2.5);
   lineDashed(octx, wa, wc, ink, 1);
   tick(octx, bl, wa, ink); tick(octx, br, wc, ink);
-  chip(octx, (wa.x + wc.x) / 2, (wa.y + wc.y) / 2, wLabel.toFixed(1) + " mm", dpr);
-  dimHit.push({ axis: "w", x: (wa.x + wc.x) / 2, y: (wa.y + wc.y) / 2 });
+  dimension("w", wLabel, (wa.x + wc.x) / 2, (wa.y + wc.y) / 2);
 
   // ---- depth (the other footprint axis)
   //
@@ -2386,8 +2388,7 @@ function drawOverlay() {
   const hLabel = sizeDragging && sizeDragging.value
     ? model.info.plateH * k
     : model.info.plateH;
-  chip(octx, (D.a.x + D.c.x) / 2, (D.a.y + D.c.y) / 2, hLabel.toFixed(1) + " mm", dpr);
-  dimHit.push({ axis: "h", x: (D.a.x + D.c.x) / 2, y: (D.a.y + D.c.y) / 2 });
+  dimension("h", hLabel, (D.a.x + D.c.x) / 2, (D.a.y + D.c.y) / 2);
 
   // ---- the keyring hole: the one dimension the scale does NOT move
   // It is labelled because it is the number that has to match a real object (the
@@ -2426,12 +2427,6 @@ function drawOverlay() {
     }
   }
 
-  // ---- "the view has run out of room": the scale is capped so nothing is
-  // clipped, which means past a point the number keeps growing while the piece
-  // stops. Silent, that reads as a broken control; named, it is just the edge
-  // of the viewport. Anchored to the width chip, which `dimLine` has already
-  // clamped inside the canvas — a fixed bottom-centre position drew the notice
-  // off-screen at exactly the sizes where it was needed.
   if (fitPinned && !emptyModel && !sizeDragging) {
     let ax = 0, ay = 0;
     for (const q of lastGuide.all) {
@@ -2440,8 +2435,8 @@ function drawOverlay() {
       if (dy > ay) ay = dy;
     }
     if (Math.max(ax / (lastGuide.w / 2), ay / (lastGuide.h / 2)) > 0.95) {
-      note(octx, (W0.a.x + W0.c.x) / 2, (W0.a.y + W0.c.y) / 2 - 26,
-        "view is full — scroll out to keep growing", ink, dpr);
+      note(octx, cssW / 2, compact ? cssH - 18 : (W.a.y + W.c.y) / 2 - 26,
+        "Zoom out to see the full design", dpr);
     }
   }
 
@@ -2463,7 +2458,9 @@ function drawOverlay() {
       const hi = lastGuide.quad[0];
       const dx = hi.x - lo.x, dy = hi.y - lo.y;
       const L = Math.hypot(dx, dy) || 1;
-      if (L > 5) {
+      if (compact) {
+        dimension("z", th);
+      } else if (L > 5) {
         // outward = away from the projected centre of the footprint
         const cm = quadMid(lastGuide.quad);
         let nx = -dy / L, ny = dx / L;
@@ -2474,14 +2471,7 @@ function drawOverlay() {
         lineDashed(octx, a, c, halo, 2.5);
         lineDashed(octx, a, c, ink, 1);
         tick(octx, lo, a, ink); tick(octx, hi, c, ink);
-        // Label sits beside the OUTER end, not on the midpoint: a 3.8 mm bar is
-        // too short for a chip across it.
-        // Clamped: the near-left edge sits close to the canvas boundary, so an
-        // unclamped label was cut in half ("2 mm" for 3.2 mm).
-        const lx = Math.min(Math.max(c.x + nx * 34, 26), lastGuide.w - 26);
-        const ly = Math.min(Math.max(c.y + ny * 34, 12), lastGuide.h - 12);
-        chip(octx, lx, ly, th.toFixed(1) + " mm", dpr);
-        dimHit.push({ axis: "z", x: lx, y: ly });
+        dimension("z", th, c.x + nx * 34, c.y + ny * 34);
       }
     }
   }
@@ -2518,7 +2508,7 @@ function outlineQuad(ctx, q) {
   ctx.stroke();
 }
 
-function note(ctx, x, y, text, ink, dpr) {
+function note(ctx, x, y, text, dpr) {
   ctx.save();
   ctx.font = "500 11px ui-sans-serif, system-ui, sans-serif";
   const w = ctx.measureText(text).width + 14;
@@ -2557,6 +2547,9 @@ function tick(ctx, from, to, ink) {
 function chip(ctx, x, y, text, dpr, accent = false) {
   const w = ctx.measureText(text).width + 10;
   const h = 16;
+  const margin = w / 2 + 4;
+  x = Math.max(margin, Math.min(ctx.canvas.width / dpr - margin, x));
+  y = Math.max(12, Math.min(ctx.canvas.height / dpr - 12, y));
   ctx.save();
   ctx.fillStyle = accent ? "rgba(38,52,84,.92)" : "rgba(15,17,22,.82)";
   roundRect(ctx, x - w / 2, y - h / 2, w, h, 4);
@@ -2568,6 +2561,7 @@ function chip(ctx, x, y, text, dpr, accent = false) {
   ctx.textAlign = "center";
   ctx.fillText(text, x, y + 0.5);
   ctx.restore();
+  return { x, y, halfWidth: w / 2 };
 }
 
 function grip(ctx, p, ink, alpha) {

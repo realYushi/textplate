@@ -66,7 +66,7 @@
   .app {
     display: grid; height: 100%;
     grid-template-columns: var(--side-w, 316px) 9px 1fr;
-    grid-template-rows: 1fr;
+    grid-template-rows: minmax(0, 1fr);
   }
   .side { grid-column: 1; grid-row: 1; }
   .stage { grid-column: 3; grid-row: 1; }
@@ -80,9 +80,7 @@
     display: flex; flex-direction: column; min-height: 0;
   }
   .brand {
-    /* Wraps so the export row can take a full line of its own when the layout
-       stacks. On a wide screen `.acts` is empty and there is nothing to wrap. */
-    display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
+    display: flex; align-items: center; gap: 9px;
     padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
   }
   .wordmark { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; }
@@ -90,9 +88,8 @@
   .wordmark b { font-size: 14.5px; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Where the export and Share land when the layout stacks. Empty, and so
      absent, on a wide screen: there both stay in the bar. */
-  .acts { display: none; gap: 8px; flex: 1 0 100%; }
+  .acts { display: none; gap: 8px; }
   .acts:not(:empty) { display: flex; }
-  .acts .btn { flex: 1 1 0; min-height: 40px; }
   button.theme {
     display: grid; place-items: center; flex: none;
     width: 28px; height: 28px; padding: 0; border-radius: 8px;
@@ -144,14 +141,6 @@
   .filerow { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
   /* Files is only populated when the layout stacks; empty, it is not a section. */
   .sec:has(> .filerow:empty) { display: none; }
-
-  /* Give the wordmark its own line when the panel is narrow. */
-  .side { container-type: inline-size; container-name: panel; }
-  @container panel (max-width: 340px) {
-    .brand { flex-wrap: wrap; row-gap: 8px; padding-left: 12px; padding-right: 10px; }
-    .wordmark { flex: 1 1 auto; }
-    button.theme { margin-left: auto; }
-  }
 
   /* ---------------------------------------------------------- icon picker
    * A grid of baked outlines. Not a CSS emoji grid: the bundled Noto Emoji is
@@ -450,10 +439,10 @@
   /* ---------------- stage ---------------- */
   .stage { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
   .bar {
-    display: flex; align-items: center; gap: 7px; padding: 8px 12px;
+    display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+    gap: 7px; padding: 8px 12px;
     border-bottom: 1px solid var(--line); background: var(--panel); min-height: 46px;
   }
-  .spacer { flex: 1; min-width: 8px; }
 
   /* --------------- export ---------------
    * Buttons only. The width control and the camera presets that used to sit
@@ -551,8 +540,7 @@
   @media (hover: none) and (pointer: coarse) {
     .hint .for-mouse { display: none; }
     .hint .for-touch { display: inline; }
-    /* The hint is the only place the gestures are written down, so it has to
-       survive on a phone — but one short line, not a paragraph. */
+    .keyhint { display: none; }
     .hint { font-size: 11px; padding: 4px 10px; bottom: 9px; }
   }
   .warnbox {
@@ -560,6 +548,7 @@
     background: var(--warnbg); border: 1px solid var(--warnline); color: var(--warnfg);
     padding: 9px 12px; border-radius: 10px; font-size: 12px; display: none;
   }
+  .compact-dimensions .warnbox { top: 40px; max-height: calc(100% - 46px); overflow-y: auto; }
   .warnbox div { padding: 2px 0; }
   .warnbox div.note { color: var(--dim2); }
   /* Notes only — nothing is wrong, so drop the alert colour entirely. */
@@ -585,21 +574,11 @@
     .hint { display: block; }
   }
   @media (max-width: 880px) {
-    /* Stacked: the stage takes the top track, the splitter the middle one, the
-       panel the rest. Explicit placement, not `order`: `order` reorders the
-       items but leaves the tracks where they were, so the rows and the content
-       would disagree.
-
-       The `min()` is for the on-screen keyboard. When a field on a phone takes
-       focus the visual viewport collapses to roughly half, and a plain 58% then
-       left the panel 184 px of which 129 px was visible list — the box being
-       typed into sat under the keyboard. Capping the stage's height so the panel
-       always keeps 200 px fixes the case that matters most, typing, without a
-       single line of JS and without touching the case where the stage is
-       deliberately small. */
     .app {
       grid-template-columns: 1fr;
-      grid-template-rows: min(var(--stage-h, 58%), calc(100% - 226px)) 26px 1fr;
+      --panel-min: 200px;
+      --handle: 26px;
+      grid-template-rows: min(var(--stage-h, 46%), calc(100% - var(--panel-min) - var(--handle))) var(--handle) 1fr;
     }
     .stage { grid-column: 1; grid-row: 1; min-height: 0; }
     .gutter { grid-column: 1; grid-row: 2; cursor: row-resize; }
@@ -610,15 +589,24 @@
        Share and the file buttons all move into the panel when the layout
        stacks. Hiding it buys the canvas a whole row on a phone. */
     .bar { display: none; }
-    .brand .btn, .acts .btn { min-height: 44px; }
-    @container panel (max-width: 430px) {
-      .brand { flex-wrap: wrap; }
-      .acts { flex: 1 0 100%; }
-    }
+    .brand { padding: 8px 12px; gap: 6px; }
+    .brand .acts { flex: 0 0 auto; gap: 6px; }
+    .acts .btn { flex: auto; padding-inline: 10px; min-height: 44px; }
+    button.theme, button.shuffle { width: 44px; height: 44px; }
+    textarea, .dims input { font-size: 16px; }
+    textarea { height: 64px; }
+  }
+  @media (max-width: 880px) and (max-height: 420px) {
+    .hint { display: none; }
+  }
+  @media (max-width: 399px) {
+    .wordmark { flex: 0 0 24px; }
+    .wordmark b { display: none; }
+    .brand .acts { flex: 1 1 auto; min-width: 0; }
+    .acts .btn { flex: 1 1 0; }
   }
   @media (max-width: 720px) {
     .legend { display: none; }
-    .spacer { display: none; }
   }
   /* Respect the OS setting. The transforms here are 2-4 px presses and 12 ms
      colour fades — pleasant for most people, and exactly the kind of movement
