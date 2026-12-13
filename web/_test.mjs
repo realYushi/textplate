@@ -83,6 +83,29 @@ function audit(mesh) {
   return { unpaired, reversed, volume: vol };
 }
 
+// Intersect a vertical line through the pocket with the actual mesh caps.
+function capHeights(mesh, x, y) {
+  const heights = [];
+  for (const tri of mesh.tris) {
+    const points = tri.map(i => mesh.verts[i]);
+    if (!points.every(p => p[2] === points[0][2])) continue;
+    const sides = points.map(([a, b], i) => {
+      const [c, d] = points[(i + 1) % 3];
+      return (c - a) * (y - b) - (d - b) * (x - a);
+    });
+    if (sides.every(s => s >= 0) || sides.every(s => s <= 0)) heights.push(points[0][2]);
+  }
+  return heights;
+}
+
+for (const mode of ["raised", "engraved"]) {
+  const cfg = { text: "Hi", icons: {}, ring: false, outline: 5, mode, magnet: true };
+  const { parts } = core.buildModel(cfg, font);
+  const { x0, x1, y0, y1 } = core.bounds(parts[0].polys);
+  const hits = parts.flatMap(p => capHeights(core.extrudePart(p), (x0 + x1) / 2, (y0 + y1) / 2));
+  assert.equal(Math.min(...hits), 2, mode + " pocket depth");
+}
+
 const cases = {
   "raised": {},
   "engraved": { mode: "engraved", raiseHeight: 1.0 },
@@ -135,6 +158,9 @@ for (const [name, cfg] of Object.entries(cases)) {
     const model = core.buildModel(cfg, font, { emojiFont });
     const parts = model.parts.map((p) => core.extrudePart(p));
     const audits = parts.map(audit);
+    model.parts.forEach((p, i) => {
+      if (p.name.endsWith("inlay")) assert.equal(Math.max(...parts[i].verts.map(v => v[2])), model.cfg.baseHeight);
+    });
     // A max_width is advertised as an upper bound, so it gets asserted as one.
     const tooWide = cfg.maxWidth > 0 && model.info.plateW > cfg.maxWidth + 0.05;
     // A refused magnet pocket has to be counted honestly: the note must not
