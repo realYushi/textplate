@@ -163,23 +163,21 @@ function clusterGids(font, cluster) {
  * Resolve a string to a flat list of { font, gid } glyphs.
  *
  * With a `fallback` font (the emoji face), any cluster the primary font cannot
- * draw switches to it — so a single line can mix lettering and emoji. Without
- * one, the primary font's own glyphs are used (and .notdef for the rest).
+ * draw switches to it. Never turn missing lettering into printable .notdef boxes.
  */
 export function glyphRuns(font, text, fallback = null) {
   const runs = [];
-  for (const cluster of segmentEmoji(text)) {
+  for (const cluster of segmentEmoji(text.normalize("NFC"))) {
     let picked = clusterGids(font, cluster);
+    if (!picked.length && /^\s+$/u.test(cluster)) picked = clusterGids(font, " ");
     let owner = font;
     if (!picked.length && fallback) {
       const alt = clusterGids(fallback, cluster);
       if (alt.length) { picked = alt; owner = fallback; }
     }
     if (!picked.length) {
-      // Nothing can draw it: fall back to the notdef glyph so the gap is a
-      // visible box rather than a silent omission.
-      const nd = font.charToGlyphIndex("\ufffd") || 0;
-      picked = [nd];
+      if ([...cluster].every(ch => ZERO_WIDTH.has(ch.codePointAt(0)))) continue;
+      throw new Error(`Unsupported character “${cluster}”. Change the text or choose another font before exporting.`);
     }
     for (const gid of picked) runs.push({ font: owner, gid });
   }
@@ -283,7 +281,7 @@ export function shapeText(font, text, opts = {}) {
     // every component separately. Each glyph carries its own face, because a
     // mixed line can switch to the emoji font mid-word.
     for (const { font: gf, gid } of glyphRuns(font, line, opts.emojiFont || null)) {
-      const glyph = gf.glyphs.get(gid) || gf.glyphs.get(0);
+      const glyph = gf.glyphs.get(gid);
       const kf = size / gf.unitsPerEm;
       if (prev && prev.font === gf) x += gf.getKerningValue(prev.glyph, glyph) * kf;
       const p = glyph.getPath(x, 0, size);

@@ -169,7 +169,7 @@ function buildOnce(cfg, font, opts = {}) {
   // flat bounds and the arc come from the shaped text: an icon has to be placed
   // beside the words as drawn, not beside the bounding box of the arch.
   const iconMap = placeIcons(
-    c, scaleBounds(shaped.flat, f), f, opts.emojiFont || null, scaleArc(shaped.arc, f),
+    c, scaleBounds(shaped.flat, f), f, opts.emojiFont || null, scaleArc(shaped.arc, f), font,
   );
   const iconPolys = unionPolys(Object.values(iconMap).filter(Boolean));
 

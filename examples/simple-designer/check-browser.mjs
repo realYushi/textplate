@@ -28,6 +28,14 @@ try {
   await page.selectOption('label:first-of-type select', 'plate');
   await page.selectOption('label:last-of-type select', '');
   await page.click('fieldset [aria-label="Ocean"]');
+  for (const [name, message] of [
+    ['王芳', 'Unsupported character'], ['李明', 'Unsupported character'],
+    ['Alexandra Montgomery', '180 mm'], ['Alexandra Montgome', '180 mm'],
+  ]) {
+    await page.fill('input', name);
+    await page.waitForFunction(text => document.querySelector('output').textContent.includes(text), message);
+    assert.ok(await page.evaluate(() => document.querySelector('aside > button').disabled));
+  }
   await page.fill('input', 'Māia');
   await verify('plate', 'Māia');
   await page.click('.storage button:first-child');

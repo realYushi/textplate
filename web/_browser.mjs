@@ -17,6 +17,11 @@ try {
   await page.waitForFunction(() => window.__kgChips?.().length === 3);
   await page.fill('#text', '');
   await page.waitForFunction(() => document.querySelector('#btn3mf').disabled);
+  for (const [text, message] of [['王芳', 'Unsupported character'], ['W'.repeat(32), '180 mm']]) {
+    await page.fill('#text', text);
+    await page.waitForFunction(s => document.querySelector('#warnbox').innerText.includes(s), message);
+    assert.ok(await page.evaluate(() => ['btn3mf', 'btnStl', 'btnObj'].every(id => document.getElementById(id).disabled)));
+  }
   await page.fill('#text', 'Mia');
   await page.waitForFunction(() => !document.querySelector('#btn3mf').disabled && window.__kgChips().length === 3);
   const measurement = axis => page.evaluate(axis => window.__kgChips().find(c => c.axis === axis), axis);

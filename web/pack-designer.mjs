@@ -34,7 +34,7 @@ try {
     cpSync(join(output, archive), join(cwd, archive));
     app.dependencies[name] = 'file:./' + archive;
     writeFileSync(manifest, JSON.stringify(app));
-    for (const args of [['install', '--offline'], ['check'], ['build']]) {
+    for (const args of [['install', '--prefer-offline'], ['check'], ['build']]) {
       execFileSync('pnpm', args, { cwd, stdio: 'inherit' });
     }
   }

@@ -2,7 +2,7 @@ import clipper from '../libs/clipper.js?url&no-inline';
 import earcut from '../libs/earcut.min.js?url&no-inline';
 import opentype from '../libs/opentype.min.js?url&no-inline';
 import fflate from '../libs/fflate.min.js?url&no-inline';
-import { buildModel, prepareScene, to3MF } from '../core.js';
+import { buildModel, prepareScene, printBounds, to3MF } from '../core.js';
 import { meshParts, type Design, type Model, type Scene } from './model';
 
 export type Preview = { scene: Scene; width: number; height: number; warnings: string[] };
@@ -43,9 +43,10 @@ export function startWorker<T extends Design>(urls: Parameters<typeof loadFonts>
       const model = buildModel(data.design, font, { emojiFont });
       shape(model, data.design);
       const parts = meshParts(model);
+      const { width, height } = printBounds(parts);
+      const scene = prepareScene(parts);
       latest = { id, parts, title: data.design.text };
-      send({ id, preview: { scene: prepareScene(parts), width: model.info.plateW,
-        height: model.info.plateH, warnings: model.warnings } });
+      send({ id, preview: { scene, width, height, warnings: model.warnings } });
     } catch (error) {
       send({ id, error: error instanceof Error ? error.message : String(error) });
     }
