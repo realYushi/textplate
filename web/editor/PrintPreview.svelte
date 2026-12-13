@@ -206,16 +206,30 @@
     header { padding-block: 4px; }
     summary { align-content: center; }
   }
+  @media (max-width: 880px) {
+    .sheet { min-height: min(114px, 100%); padding: 8px; }
+    .tools { flex-wrap: wrap; }
+    .advice label { min-width: 0; }
+  }
+  @media (min-width: 541px) and (max-width: 880px) and (max-height: 520px) {
+    .content { display: grid; grid-template-columns: 1fr 220px; gap: 8px 14px; container-type: size; }
+    .sheet { grid-row: span 2; position: sticky; top: 0; height: 100cqh; min-height: 0; }
+    .tools, footer { padding: 0; gap: 4px; }
+    .tools label { flex: 1 1 100%; }
+  }
   @container (max-width: 540px) {
     header { display: block; padding: 0 10px 6px; }
     header strong { display: block; line-height: 52px; }
     .switch button { flex: 1; padding-inline: 4px; }
     .content { padding: 0 10px 4px; }
-    .sheet { min-height: 114px; padding: 12px; }
     .tools, footer { gap: 6px; font-size: 12px; padding: 4px 0; }
     .tools label { gap: 4px; }
     select { max-width: 42cqw; padding-inline: 4px; }
     footer { gap: 0 10px; }
-    .advice label { min-width: 0; }
+  }
+  @media (max-width: 540px) and (max-height: 520px) {
+    header { padding: 4px 108px 4px 4px; }
+    header strong { display: none; }
+    .switch button { padding-inline: 2px; font-size: 12px; }
   }
 </style>

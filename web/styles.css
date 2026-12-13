@@ -580,6 +580,12 @@
       --handle: 26px;
       grid-template-rows: min(var(--stage-h, 46%), calc(100% - var(--panel-min) - var(--handle))) var(--handle) 1fr;
     }
+    .app:has(.toggle.open) {
+      grid-template-rows: minmax(0, 1fr) 0 auto;
+    }
+    .app:has(.toggle.open) .gutter { visibility: hidden; }
+    .app:has(.toggle.open) .scroll { display: none; }
+    .stage:has(.toggle.open) .details { max-height: 28%; }
     .stage { grid-column: 1; grid-row: 1; min-height: 0; }
     .gutter { grid-column: 1; grid-row: 2; cursor: row-resize; }
     .gutter::after { inset: auto 0 0 0; width: auto; height: 1px; }
@@ -604,6 +610,10 @@
     .wordmark b { display: none; }
     .brand .acts { flex: 1 1 auto; min-width: 0; }
     .acts .btn { flex: 1 1 0; }
+  }
+  @media (max-width: 315px) {
+    .wordmark { display: none; }
+    .brand { padding-inline: 6px; }
   }
   @media (max-width: 720px) {
     .legend { display: none; }
