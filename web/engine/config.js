@@ -69,14 +69,14 @@ export function fromPython(data, notes = []) {
   for (const [k, v] of Object.entries(data)) {
     const name = camel(k);
     if (name === "sizeAuto") continue; // retired; folded from `data` below
-    if (!(name in DEFAULTS)) {
+    if (name !== "icon" && name !== "iconSide" && !(name in DEFAULTS)) {
       if (!PY_ONLY.includes(name)) notes.push(`ignored unknown key ${k}`);
       continue;
     }
     src[name] = v;
   }
   const hole = Number(src.ringHole ?? out.ringHole) || 0;
-  for (const [name, v] of Object.entries(src)) {
+  for (const [name, v] of Object.entries(foldLegacyIcon(src))) {
     if (name === "ringSlot") continue;  // unit differs, handled below
     if (name === "icons") { out.icons = cleanIcons(v); continue; }
     const want = typeof out[name];
@@ -90,9 +90,6 @@ export function fromPython(data, notes = []) {
     if (hole > 0) out.ringSlot = Number(src.ringSlot) * hole;
     else notes.push("ring_slot ignored: ring_hole is 0");
   }
-  // Old CLI files carry one `icon` + `icon_side`; fold them like a saved config.
-  const folded = foldLegacyIcon(src);
-  if (folded && folded.icons) out.icons = cleanIcons(folded.icons);
   migrateSizeAuto(data, out, notes);
   return migrateMode(out, notes);
 }

@@ -1,4 +1,4 @@
-import { mergeMeshes, toBinarySTL, toOBJ, toMTL, to3MF, toPython } from "../core.js";
+import { mergeMeshes, toBinarySTL, toOBJ, toMTL, to3MF } from "../core.js";
 import { parseCfg, persistCfg } from "../config.js";
 import { readShareHash, shareUrl } from "../share.js";
 import qrcode from "../libs/qrcode.mjs";
@@ -170,10 +170,9 @@ async function copyShareLink() {
 
 /* ------------------------------------------------------------ config file */
 
-/** Write the current design as the snake_case JSON the CLI reads. */
 function saveCfg() {
   const stem = fileStem();
-  const json = JSON.stringify(toPython(cfg), null, 2);
+  const json = JSON.stringify(cfg, null, 2);
   saveBlob(new Blob([json], { type: "application/json" }), `${stem}.json`);
 }
 
