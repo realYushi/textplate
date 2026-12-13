@@ -5,8 +5,8 @@ import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import { localInkpath } from '../inkpath-dev.js';
 import { bounds } from '../engine/geometry.js';
-import { nozzleEstimate } from './nozzle.js';
-import { comparisonView, createAssessment, footprints, regions } from './print.js';
+import { estimateLayers, nozzleEstimate } from './nozzle.js';
+import { assembledPlate, assessDetails, comparisonView, createAssessment, regions } from './print.js';
 
 const self = {};
 runInNewContext(readFileSync(new URL('../libs/clipper.js', import.meta.url), 'utf8'), { self, navigator: { userAgent: 'node' } });
@@ -48,26 +48,56 @@ test('automatic loading requires explicit development opt-in and a same-origin l
 const square = size => [[[[0, 0], [size, 0], [size, size], [0, size]]]];
 const result = { review: true, coverage: 0.91 };
 
-test('stacked parts stay distinct and hole estimates follow their shells in input order', () => {
-  const shell = square(10)[0][0];
-  const hole = [[1, 1], [1, 5], [5, 5], [5, 1]];
-  const island = [[2, 2], [3, 2], [2, 3]];
-  const polys = [[shell, hole], [island]];
-  const [lower, upper] = footprints([
-    { name: 'base', z0: 0, z1: 1, polys },
-    { name: 'base', z0: 0.85, z1: 3, polys: [[shell]] },
-  ]);
-  assert.notEqual(lower.id, upper.id);
-  assert.notEqual(lower.label, upper.label);
-  assert.deepEqual(lower.polys, polys);
-  assert.deepEqual(regions(lower.polys, [1, 0.4, 0.7]), [
-    { ring: shell, hole: false, fraction: 1 },
-    { ring: hole, hole: true, fraction: 0.4 },
-    { ring: island, hole: false, fraction: 0.7 },
-  ]);
+const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+
+test('one frame retains the lug, two icons and text at their physical positions even when a stroke disappears', () => {
+  const hole = rect(-7, 0, 2, 2).reverse();
+  const base = { name: 'base', z1: 2, color: '#ee2233', polys: [[rect(-8, -1, 20, 7), hole]] };
+  const icons = { name: 'icon', z1: 2.4, color: '#113355', polys: [[rect(-4, 1, 2, 2)], [rect(8, 1, 2, 2)]] };
+  const text = { name: 'text', z1: 3, color: '#ffffff', polys: [[rect(0, 0, 0.2, 3)]] };
+  const plate = assembledPlate([text, base, icons]);
+  assert.deepEqual(plate.layers, [base, icons, text]);
+  const printed = estimateLayers(plate.layers.map(layer => layer.polys));
+  assert.equal(printed[0][0].length, 2);
+  assert.deepEqual(printed[1].map(poly => bounds([poly]).x0).sort((a, b) => a - b), [-4, 8]);
+  assert.deepEqual(printed[2], []);
+  assert.equal(comparisonView(plate.box), '-8 -6 20 7');
+  assert.equal(regions(plate).length, 4);
+  assert.equal(regions(plate).at(-1).ring, hole);
+  assert.equal(text.polys.length, 1);
 });
 
-const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+test('a bridge covers a blind pocket and the engraved surface masks the inlays, not the reverse', () => {
+  const base = { name: 'base', z1: 1, polys: square(10) };
+  const pocket = { ...base, z1: 0.5, polys: [[rect(0, 0, 10, 10), rect(3, 3, 4, 4).reverse()]] };
+  const recess = rect(2, 2, 1, 2).reverse();
+  const top = { name: 'plate_top', z1: 2, polys: [[rect(0, 0, 10, 10), recess]] };
+  const text = { name: 'text_inlay', z1: 1.2, polys: [[rect(2, 2, 1, 2)]] };
+  const icon = { name: 'icon_inlay', z1: 1.2, polys: [[rect(6, 2, 1, 2)]] };
+  assert.deepEqual(assembledPlate([pocket, base, top, text, icon]).layers, [pocket, base, text, icon, top]);
+  const engraved = assembledPlate([pocket, base, top]);
+  assert.deepEqual(engraved.details, []);
+  assert.deepEqual(regions(engraved).map(r => r.ring), [recess]);
+  assert.equal(assembledPlate([]), null);
+});
+
+test('Inkpath only receives relief polygons and unsupported text does not suppress icon advice', async () => {
+  const hole = rect(1, 1, 2, 2).reverse();
+  const text = { name: 'inlay', z1: 2, polys: square(5) };
+  const icon = { name: 'icon_inlay', z1: 2, polys: [[rect(0, 0, 4, 4), hole], [rect(6, 0, 1, 1)]] };
+  const plate = assembledPlate([{ name: 'base', z1: 1, polys: square(100) }, text, icon]);
+  const calls = [];
+  const advice = await assessDetails({ assess(polys) {
+    calls.push(polys);
+    if (polys === text.polys) throw new RangeError();
+    return { fractions: [1, 0.4, 0.7] };
+  } }, plate.details);
+  assert.deepEqual(calls, [text.polys, icon.polys]);
+  assert.equal(advice.text, null);
+  assert.deepEqual(regions(plate, advice).map(r => r.fraction), [undefined, 1, 0.4, 0.7]);
+  assert.equal(regions(plate, advice)[2].ring, hole);
+  await assert.rejects(assessDetails({ assess() { throw new Error('worker stopped'); } }, plate.details));
+});
 
 test('the nozzle removes thin strokes without rescaling adjacent solids', () => {
   const thin = [rect(-5, 0, 0.2, 3)];
@@ -98,7 +128,7 @@ test('a pinhole closes while an open hole and its island remain inspectable', ()
   const [, opening] = printed.find(p => p.length === 2);
   assert.equal(bounds([[opening]]).w, 4);
   assert.equal(bounds([printed.find(p => p.length === 1)]).w, 2);
-  assert.equal(comparisonView(bounds(polys), hole), '1.5 -6.5 5 5');
+  assert.equal(comparisonView(bounds(polys), hole), '0 -8 8 8');
 });
 
 function preview(t, assess, start) {
