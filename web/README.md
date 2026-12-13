@@ -320,15 +320,13 @@ them.
 | 3MF | `*.3mf` | one object with one volume per colour part, one model part, with a saved filament palette (Bambu/Orca, and any core-spec reader) |
 | STL | `*.stl` | all parts merged, binary STL, millimetres |
 | OBJ | `*.obj` + `*.mtl` | colour groups, for Blender/PrusaSlicer |
-| Save config | `*.json` | the whole design, in the spelling `textplate make --config` reads |
+| Save config | `*.json` | the browser design, including exact dimensions |
 | Load config | any `*.json` | written here or by the CLI; replaces the current design |
 | Share | QR + link | the whole design in a URL fragment; nothing is uploaded |
 
-The two config buttons are the bridge to the Python CLI, which implements the
-same generator. **Save config** writes the design as the CLI's snake_case JSON,
-so `textplate make --config that.json` reproduces it. **Load config** takes either
-spelling: a file this app saved, or one the CLI wrote with
-`textplate config x.json --to-web`.
+**Save config** writes native camelCase JSON. **Load config** accepts it and
+older snake_case files. The CLI reads both formats but skips browser-only
+size targets and scaling options. Reopen the original in the editor to keep them.
 
 `ring_slot` is not a plain rename between the two. The CLI stores it as a
 multiple of `ring_hole`; this app stores millimetres. `fromPython` / `toPython`

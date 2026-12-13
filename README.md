@@ -127,16 +127,15 @@ Common flags (`make` and `batch` both accept every `Config` field):
 Every design also writes `<name>.json`, so `--config out/plate.json` reproduces
 it (edit the JSON, then re-run).
 
-That JSON is interchangeable with the browser app. `textplate config` converts one
-the other way:
+The editor and CLI read both JSON formats. Keep the original browser file to
+preserve exact dimension targets and scaling options that the CLI skips.
 
 ```bash
 textplate config out/plate.json --to-web -o design.json   # for the app's Load config
 textplate config design.json -o out/plate.json            # back to the CLI
 ```
 
-`--config` reads both spellings on its own, so pointing it at a file the app
-saved just works. The one field that is not a rename is `ring_slot`: the CLI
+The one field that changes units is `ring_slot`: the CLI
 stores it as a multiple of `ring_hole`, the app as millimetres, and the
 conversion happens on both sides.
 
