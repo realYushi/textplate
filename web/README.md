@@ -544,7 +544,9 @@ works without a model. Check the actual toolpaths in your slicer.
 
 Use **Inspect** to zoom to a solid or hole. The dashed line marks its original
 outline, even if it disappears in the estimate. Choose **Whole plate** or
-**Reset** to zoom out. Press **Escape** to return to 3D.
+**Reset** to zoom out. On phones, the preview replaces the editing panel.
+Scroll for more controls. Choose **Back to 3D** or press **Escape** to restore
+the panel and its previous split.
 
 Expand **Inkpath** for optional `0.4A` advice on text and icon extrusions,
 including inlays. Inkpath does not assess the base or empty recesses. It can
@@ -580,9 +582,9 @@ python3 -m http.server 8176 --bind 127.0.0.1 --directory web/dist
 In a second terminal, run `ego-browser nodejs < web/_controls.mjs` to check the
 font list, slider, shuffled icon grid, exported colour and saved folds.
 Then run `ego-browser nodejs < web/_browser.mjs`.
-The test edits a 60 mm plate, rolls the icon palette, and switches between
-phone and desktop layouts. It checks the title and mesh width in the downloaded
-3MF. Stop the server with Ctrl+C when you finish.
+The test checks the whole plate with an 8 mm star warning, switches views,
+steps a pinned size, and reopens a 60 mm design. It checks the edited title
+and mesh width in the first 3MF download. Stop the server with Ctrl+C.
 
 ### Regenerate the icon palette
 
@@ -649,7 +651,8 @@ The host owns its option names and maps them to model inputs in `product.ts`.
 The shared `createSession` helper accepts edits, ignores stale worker replies
 and enables export after the latest preview succeeds. A saved record stores
 editable settings. Archive the approved 3MF separately for exact reproduction.
-The full editor's JSON and share links use their existing formats.
+The full editor saves native design JSON, not the sample's versioned record.
+Share links carry the same browser settings as a saved design.
 
 ### Install in another Svelte 5 and Vite app
 
