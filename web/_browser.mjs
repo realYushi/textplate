@@ -22,6 +22,28 @@ try {
     await page.waitForFunction(s => document.querySelector('#warnbox').innerText.includes(s), message);
     assert.ok(await page.evaluate(() => ['btn3mf', 'btnStl', 'btnObj'].every(id => document.getElementById(id).disabled)));
   }
+  await page.fill('#text', '⭐');
+  await page.waitForSelector('.strip button');
+  await resize(667, 375);
+  await page.click('text="Print Preview"');
+  await page.waitForSelector('svg[aria-label*="Estimated print"]');
+  for (const [w, h] of [[667, 375], [568, 320], [320, 480], [280, 320], [390, 844]]) {
+    await resize(w, h);
+    await page.waitForFunction(width => innerWidth === width, w);
+    const visible = await page.evaluate(() => {
+      const svg = document.querySelector('svg[aria-label*="assembled plate"]');
+      const clip = svg.closest('.content').getBoundingClientRect();
+      const r = svg.getBoundingClientRect();
+      return r.height > 40 && r.top >= clip.top && r.bottom <= clip.bottom &&
+        r.left >= 0 && r.right <= innerWidth && clip.bottom <= innerHeight;
+    });
+    assert.ok(visible, 'Plate clipped at ' + w + 'x' + h);
+  }
+  await page.click('text="Original"');
+  await page.selectOption('.tools select', { index: 1 });
+  await page.click('text="Reset"');
+  await page.click('text="Back to 3D"');
+  await resize(320, 568);
   await page.fill('#text', 'Mia');
   await page.waitForFunction(() => !document.querySelector('#btn3mf').disabled && window.__kgChips().length === 3);
   const measurement = axis => page.evaluate(axis => window.__kgChips().find(c => c.axis === axis), axis);
