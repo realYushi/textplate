@@ -71,10 +71,12 @@ try {
   await page.press('#diminput', 'Enter');
   assert.equal(await edit('w'), 60);
   await page.press('#diminput', 'Escape');
+  await resize(1280, 850);
   const saved = page.waitForEvent('download');
   await page.click('#btnCfgSave');
   const filePath = await (await saved).path();
   await page.fill('#text', 'Temp');
+  await resize(320, 568);
   await page.setInputFiles('#cfgFile', [filePath]);
   await page.waitForFunction(() => document.querySelector('#text')?.value === 'Mia' && window.__kgChips?.().length === 3);
   assert.equal(await edit('w'), 60);

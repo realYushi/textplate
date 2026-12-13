@@ -58,7 +58,7 @@ class Config:
     mode: str = "raised"  # raised | engraved
     raise_height: float = 0.8
     text_color: str = "#FFFFFF"
-    inlay: bool = False  # engraved only: fill the recess floor with text_color
+    inlay: bool = False  # engraved only: fill the recess flush with the plate
 
     # ---- overall size ---------------------------------------------------
     max_width: float = 0.0  # 0 = unconstrained; >0 shrinks the design to fit
@@ -405,10 +405,10 @@ def build(cfg: Config) -> Build:
             parts.append(Part("plate_top", top, floor_z - OV, h, cfg.base_color))
             if cfg.inlay:
                 if icon_geom is not None:
-                    parts.append(Part("text_inlay", text_geom, floor_z - OV, floor_z + 0.2, cfg.text_color))
-                    parts.append(Part("icon_inlay", icon_geom, floor_z - OV, floor_z + 0.2, cfg.icon_color))
+                    parts.append(Part("text_inlay", text_geom, floor_z - OV, h, cfg.text_color))
+                    parts.append(Part("icon_inlay", icon_geom, floor_z - OV, h, cfg.icon_color))
                 else:
-                    parts.append(Part("inlay", relief, floor_z - OV, floor_z + 0.2, cfg.text_color))
+                    parts.append(Part("inlay", relief, floor_z - OV, h, cfg.text_color))
     else:  # raised
         parts.append(Part("base", base, 0.0, h, cfg.base_color))
         parts.append(Part("text", text_geom, h - OV, h + cfg.raise_height, cfg.text_color))
@@ -443,7 +443,8 @@ def build(cfg: Config) -> Build:
                 f"{refused} of {n} magnet pockets do not fit inside the plate — skipped "
                 f"(lower magnet_spacing or raise max_width)"
             )
-        depth = min(cfg.magnet_depth, h - 0.4)
+        ceiling = next((p.z0 for p in parts if p.name == "plate_top"), h)
+        depth = max(0.0, min(cfg.magnet_depth, h - 0.4, ceiling))
         if depth < cfg.magnet_depth:
             warn.append(f"magnet_depth clamped to {depth:.2f} mm (plate too thin)")
         if not holes:
@@ -452,14 +453,14 @@ def build(cfg: Config) -> Build:
                 f"(lower magnet_spacing or raise max_width)"
             )
         for p in parts:
-            if p.name != "base" or not holes:
+            if p.name != "base" or not holes or not depth:
                 continue
             shape, z1 = p.shape, p.z1
             p.shape = clean(shape.difference(unary_union(holes)))
             p.mesher = lambda shape=shape, z1=z1, holes=holes, depth=depth: extrude_with_blind_holes(
                 shape, 0.0, z1, depth, holes
             )
-        if holes:
+        if holes and depth:
             warn.append(
                 f"{len(holes)}× magnet pocket Ø{cfg.magnet_diameter:g} × {depth:.2f} mm (underside)"
             )

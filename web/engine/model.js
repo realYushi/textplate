@@ -13,8 +13,6 @@ import { scaleArc, scaleBounds, shapeText } from "./typography.js";
  * textplate/model.py names the same number, and tests/test_cli.py fails when
  * the two drift apart. */
 const THIN_STROKE_MM = 0.45;
-/** Parts that make up the plate shell; magnet drilling splits these. */
-const SHELLS = new Set(["base", "plate_top"]);
 const OV = 0.15;         // mm of overlap between stacked parts
 
 /**
@@ -281,10 +279,10 @@ function buildOnce(cfg, font, opts = {}) {
       parts.push({ name: "plate_top", polys: top, z0: floorZ - OV, z1: h, color: c.baseColor });
       if (c.inlay) {
         if (iconPolys) {
-          parts.push({ name: "text_inlay", polys: textPolys, z0: floorZ - OV, z1: floorZ + 0.2, color: c.textColor });
-          parts.push({ name: "icon_inlay", polys: iconPolys, z0: floorZ - OV, z1: floorZ + 0.2, color: c.iconColor });
+          parts.push({ name: "text_inlay", polys: textPolys, z0: floorZ - OV, z1: h, color: c.textColor });
+          parts.push({ name: "icon_inlay", polys: iconPolys, z0: floorZ - OV, z1: h, color: c.iconColor });
         } else {
-          parts.push({ name: "inlay", polys: relief, z0: floorZ - OV, z1: floorZ + 0.2, color: c.textColor });
+          parts.push({ name: "inlay", polys: relief, z0: floorZ - OV, z1: h, color: c.textColor });
         }
       }
     }
@@ -327,29 +325,16 @@ function buildOnce(cfg, font, opts = {}) {
       warn.push(`no magnet pocket fits: Ø${c.magnetDiameter} mm does not fit this plate ` +
         `(lower magnet_spacing or raise max_width)`);
     }
-    const depth = Math.min(c.magnetDepth, h - 0.4);
+    const top = parts.find(p => p.name === "plate_top");
+    const depth = Math.max(0, Math.min(c.magnetDepth, h - 0.4, top?.z0 ?? h));
     if (depth < c.magnetDepth) warn.push(`magnet_depth clamped to ${depth.toFixed(2)} mm (plate too thin)`);
-    // Drill the pockets by splitting the plate at the pocket floor: the lower
-    // slab gets real holes (watertight, no blind-pocket special cases) and the
-    // upper slab bridges over them.
-    const plateParts = holes.length ? parts.filter((p) => SHELLS.has(p.name)) : [];
-    const rebuilt = [];
-    for (const p of plateParts) {
-      const zTop = Math.min(p.z1, depth);
-      if (zTop > p.z0 + 0.05) {
-        const lower = { ...p, name: p.name, polys: clean(boolOp(p.polys, [holes], "diff")), z0: p.z0, z1: zTop };
-        rebuilt.push(lower);
-      }
-      if (p.z1 > zTop + 0.05) {
-        // the bridging slab starts at the pocket floor (minus overlap), so it
-        // never fills the pocket back in
-        rebuilt.push({ ...p, z0: Math.max(p.z0, zTop) - OV, z1: p.z1 });
-      } else {
-        rebuilt[rebuilt.length - 1].z1 = p.z1;
-      }
+    if (holes.length && depth > 0) {
+      // Extend the drilled walls into the bridge, not the bridge into the pocket.
+      const slab = parts[0];
+      const drilled = clean(boolOp(slab.polys, [holes], "diff"));
+      parts.splice(0, 1, { ...slab, polys: drilled, z1: depth + OV }, { ...slab, z0: depth });
+      notes.push(`${holes.length}× magnet pocket Ø${c.magnetDiameter} × ${depth.toFixed(2)} mm (underside)`);
     }
-    if (plateParts.length) parts.splice(0, parts.length, ...rebuilt, ...parts.filter((p) => !SHELLS.has(p.name)));
-    if (holes.length) notes.push(`${holes.length}× magnet pocket Ø${c.magnetDiameter} × ${depth.toFixed(2)} mm (underside)`);
   }
 
   // Final hygiene pass: every part must extrude to a watertight shell, with no

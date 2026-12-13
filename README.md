@@ -101,7 +101,7 @@ Common flags (`make` and `batch` both accept every `Config` field):
 | `--size-line2` | `9.0` | size of lines 2+ when `--no-size-auto` |
 | `--outline` | `2.6` | plate margin around the text (mm) |
 | `--base-height` | `3.0` | plate thickness (mm) |
-| `--raise-height` | `0.8` | relief height above the plate (mm) |
+| `--raise-height` | `0.8` | relief height or engraving depth (mm) |
 | `--mode` | `raised` | `raised` / `engraved` |
 | `--inlay` | off | engraved mode: add a flush coloured inlay part |
 | `--curve-deg` | `0` | bend the text along an arc |
@@ -152,8 +152,7 @@ instead of a traceback.
 it. Two filaments, no supports, nothing to align.
 
 **engraved** — text and icon are cut into a full-thickness top plate. With
-`--inlay` a separate part sits flush in the cavities, so the *first* layers of the
-cavity print in a second colour (a cheap way to get an inlay look with one AMS).
+`--inlay`, the second colour fills the cavities flush with the plate.
 
 There is no "no plate" mode. It existed as `floating` and was removed: a part
 with no plate made the margin, the plate height, the magnets and the keyring tab
@@ -252,7 +251,7 @@ Their copyright notices and licence texts are in
   PrusaSlicer/Cura — import the per-part STLs and assign extruders, or use a
   colour change at the plate top.
 * `--magnet` pockets are blind holes from the underside: pause or print
-  face-down, press-fit Ø6 × 2 mm magnets.
+  face-down, press-fit Ø6 × 2 mm magnets. Deep engravings limit pocket depth.
 
 ## Config fields
 

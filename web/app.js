@@ -25,7 +25,8 @@ function resize(id, value, dragging) {
   cfg[id] = value;
   if (id === 'sizeLine1' || id === 'sizeLine2') {
     picker.size = null;
-    clearTargetOnManualSize();
+    cfg.targetWidth = cfg.targetH = cfg.targetZ = 0;
+    cfg.scale = 1;
   }
   if (dragging) {
     scheduleBuild(true);
@@ -95,9 +96,6 @@ const bindText = (id, key) => {
     scheduleBuild(true);
     view.noteMovement();
   });
-  el.addEventListener("change", () => {
-    scheduleBuild(false, 0);
-  });
   // Enter inside the textarea is a line break (wanted); ⌘/Ctrl+Enter forces a build now.
   el.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -106,16 +104,6 @@ const bindText = (id, key) => {
     }
   });
 };
-
-/**
- * Set an exact width in mm.
- *
- * 0 means "natural size" — the target is cleared, so the type size slider goes
- * back to being the thing that decides the footprint.
- */
-function clearTargetOnManualSize() {
-  if (cfg.targetWidth) { cfg.targetWidth = 0; }
-}
 
 /**
  * Pin one dimension to an exact value.
@@ -149,7 +137,9 @@ function syncDependentRows() {
 function updateModeHint() {
   const hints = {
     raised: "Raised text on a coloured plate — 2 filaments, no supports.",
-    engraved: "Text carved into the plate and filled flush with the text colour — 2 filaments.",
+    engraved: cfg.inlay
+      ? "The inlay fills the engraving flush with the plate."
+      : "The engraving stays open and prints in the plate colour.",
   };
   $("modehint").textContent = hints[cfg.mode] || "";
 
@@ -235,6 +225,7 @@ const initUI = () => {
 
   updateModeHint();
   $("mode").addEventListener("click", updateModeHint);
+  $("inlay").addEventListener("change", updateModeHint);
   syncDependentRows();
 };
 
