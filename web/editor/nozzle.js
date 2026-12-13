@@ -1,6 +1,11 @@
 import { boolOp, bounds, offset } from '../engine/geometry.js';
 import { signedArea } from '../engine/meshing.js';
 
+// Never merge the layers: a stroke that disappears must reveal its substrate.
+export function estimateLayers(layers) {
+  return layers.map(nozzleEstimate);
+}
+
 // Open solids, then close gaps with a round 0.4 mm bead. The two adjacent
 // outward offsets combine into one. A vanished stroke must stay gone.
 export function nozzleEstimate(polys) {

@@ -1,36 +1,52 @@
 import { bounds } from '../engine/geometry.js';
+import { detailParts } from './details.js';
 
-// A part is one extrusion with disjoint [shell, ...holes] polygons in mm.
-// Keep stacked slabs separate. Unioning them would fill recesses and lettering.
-const labels = {
-  text: 'Raised text', icon: 'Raised icons', inlay: 'Text inlay',
-  text_inlay: 'Text inlay', icon_inlay: 'Icon inlay', plate_top: 'Engraved plate', base: 'Base',
-};
-
-export function footprints(parts) {
-  const counts = new Map();
-  return parts.map(({ name, polys, z0, z1, color }) => {
-    const index = counts.get(name) ?? 0;
-    counts.set(name, index + 1);
-    return {
-      id: name + index, name, polys, color,
-      label: `${labels[name] ?? name} · Z ${+z0.toFixed(2)} to ${+z1.toFixed(2)} mm`,
-    };
-  });
+// Paint upper faces last. A pocket can split the base into several slabs,
+// and the engraved top sits above the inlays despite preceding them in parts.
+export function assembledPlate(parts) {
+  const layers = parts.filter(p => p.polys.length).sort((a, b) => a.z1 - b.z1);
+  const box = bounds(layers.flatMap(p => p.polys));
+  if (!(box.w > 0 && box.h > 0 && Number.isFinite(box.w + box.h))) return null;
+  const top = layers.findLast(p => p.name === 'plate_top' || p.name === 'base');
+  return { layers, box, top, details: detailParts(parts) };
 }
 
-// Fractions use input order, including the holes after each outer ring.
-export function regions(polys, fractions) {
-  let index = 0;
-  return polys.flatMap(polygon => polygon.map((ring, i) => ({
-    ring, hole: i > 0, fraction: fractions[index++],
-  })));
+export async function assessDetails(worker, details) {
+  const results = {};
+  for (const { role, polys } of details) {
+    try {
+      results[role] = await worker.assess(polys);
+    } catch (error) {
+      if (!(error instanceof RangeError || error instanceof TypeError)) throw error;
+      results[role] = null;
+    }
+  }
+  return results;
 }
 
-// Use the original coordinates for both panes, even when an entire solid vanishes.
+// Fractions follow each detail's own shell / hole input order. Only expose
+// openings in the upper shell, never blind magnet pockets on the underside.
+export function regions({ details, top }, results) {
+  const outlines = [];
+  for (const { role, polys } of details) {
+    const fractions = results?.[role]?.fractions;
+    let i = 0;
+    for (const polygon of polys) {
+      for (const [index, ring] of polygon.entries()) {
+        const fraction = fractions?.[i++];
+        outlines.push({ ring, label: role === 'icon' ? 'Icon' : 'Text', hole: index > 0, fraction });
+      }
+    }
+  }
+  for (const polygon of top?.polys ?? []) {
+    for (const ring of polygon.slice(1)) outlines.push({ ring, label: 'Plate', hole: true });
+  }
+  return outlines;
+}
+
 export function comparisonView(box, ring) {
   const focus = ring ? bounds([[ring]]) : box;
-  const pad = ring ? Math.max(0.5, Math.max(focus.w, focus.h) * 0.12) : 0;
+  const pad = ring ? Math.max(1, Math.max(focus.w, focus.h) * 0.5) : 0;
   return [focus.x0 - pad, -focus.y1 - pad, focus.w + 2 * pad, focus.h + 2 * pad].join(' ');
 }
 
@@ -140,5 +156,6 @@ export async function loadInkpath(file, signal) {
   }
   const { createInkpathWorker } = await import('@textplate/inkpath');
   signal.throwIfAborted();
-  return createInkpathWorker(source, { gzip: !file || /\.gz$/i.test(file.name) });
+  const worker = await createInkpathWorker(source, { gzip: !file || /\.gz$/i.test(file.name) });
+  return { assess: details => assessDetails(worker, details), terminate: () => worker.terminate() };
 }

@@ -1,14 +1,14 @@
 import * as clipper from '../libs/clipper.js';
 import { buildModel } from '../engine/model.js';
 import { checkDetails, suggestResize } from './details.js';
-import { nozzleEstimate } from './nozzle.js';
+import { estimateLayers } from './nozzle.js';
 
 // Vite bundles the UMD library as CommonJS. In dev it sets the global itself.
 self.ClipperLib ??= clipper.default;
 
 self.onmessage = ({ data }) => {
   if (data.parts) return self.postMessage(checkDetails(data.parts));
-  if (!data.design) return self.postMessage(nozzleEstimate(data));
+  if (data.layers) return self.postMessage(estimateLayers(data.layers));
 
   resize(data);
 };
