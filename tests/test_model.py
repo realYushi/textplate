@@ -14,7 +14,7 @@ So each test here states a rule as a measurement:
 * a magnet pocket is the depth and diameter it claims, on the underside, and
   one that would fall off the edge of the plate is refused rather than meshed
   open.
-* `inlay` exists only in engraved mode, and sits in the recess floor.
+* `inlay` exists only in engraved mode, and reaches the plate surface.
 * the ring hole is the diameter asked for, in every style.
 
 Run with `python -m unittest discover tests` (~4 s, one face from the repo so
@@ -176,13 +176,17 @@ class InlayTest(unittest.TestCase):
     def test_inlay_is_a_part_of_its_own_when_engraved(self):
         built = build(make(mode="engraved", inlay=True))
         inlay = part(built, "inlay")
-        # The recess floor is filled with the nominated colour, which is the one
-        # thing an inlay is for.
         self.assertEqual(inlay.color, "#FFFFFF")
-        # It sits in the recess floor: below the top face, above the pocket.
         self.assertGreater(inlay.z0, 0.0)
         self.assertLess(inlay.z0, inlay.z1)
-        self.assertLessEqual(inlay.z1, 3.0)
+        self.assertEqual(z_levels(inlay)[-1], 3.0)
+
+    def test_deep_pocket_stops_before_the_engraving(self):
+        built = build(make(mode="engraved", inlay=True, raise_height=1.5, magnet=True))
+        base = part(built, "base")
+        self.assertLessEqual(z_levels(base)[1], part(built, "inlay").z0)
+        self.assertTrue(check_watertight(base.mesh())[0])
+        self.assertTrue(any("magnet_depth clamped" in w for w in built.warnings))
 
     def test_inlay_is_ignored_when_raised(self):
         built = build(make(mode="raised", inlay=True))
