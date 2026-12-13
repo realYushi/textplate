@@ -146,7 +146,7 @@ const page = (js) => html
   .replace(iconTag, `<link rel="icon" type="image/png" href="data:image/png;base64,${logo}">`)
   .replace(stylesheetTag, () => `<!--\n${notices}\n-->\n<style>\n${read("styles.css")}</style>`)
   .replace(/<script src="(libs\/[^"\n]+)"><\/script>/g,
-    (_tag, file) => `<script>/* ${file} */\n${read(file)}\n</script>`)
+    (_tag, file) => `<script data-src="${file}">/* ${file} */\n${read(file)}\n</script>`)
   .replace(appTag, () => `<script>\n${js}</script>`);
 const out = page(linkedScript);       // the published root, faces in ./fonts/
 const standalone = page(script);      // the file to double-click, faces inside

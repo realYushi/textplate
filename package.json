@@ -29,7 +29,7 @@
   "scripts": {
     "build": "pnpm -r run build",
     "pack:designer": "node web/pack-designer.mjs",
-    "test": "node --experimental-strip-types --test examples/simple-designer/session.test.mjs packages/inkpath/inkpath.test.mjs web/editor/print.test.mjs && node web/_test.mjs && node web/_presets.mjs --check",
+    "test": "node --experimental-strip-types --test examples/simple-designer/session.test.mjs packages/inkpath/inkpath.test.mjs web/editor/print.test.mjs web/editor/details.test.mjs && node web/_test.mjs && node web/_presets.mjs --check",
     "check": "pnpm -r run check"
   }
 }

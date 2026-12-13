@@ -9,7 +9,7 @@ const nesting = (v) => {
   return d;
 };
 
-const signedArea = (r) => {
+export const signedArea = (r) => {
   // Shoelace over the implicit closing edge (rings are not required to repeat
   // their first point).
   const n = r.length;

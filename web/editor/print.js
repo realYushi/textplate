@@ -112,15 +112,20 @@ export function createAssessment(load, show) {
 export async function loadNozzle() {
   const { default: NozzleWorker } = await import('./nozzle.worker.js?worker&inline');
   const worker = new NozzleWorker();
+  let cancel;
   return {
     assess(polys) {
       return new Promise((resolve, reject) => {
+        cancel = reject;
         worker.onmessage = event => resolve(event.data);
         worker.onerror = worker.onmessageerror = reject;
         worker.postMessage(polys);
       });
     },
-    terminate: () => worker.terminate(),
+    terminate() {
+      worker.terminate();
+      cancel?.(new DOMException('Cancelled', 'AbortError'));
+    },
   };
 }
 
