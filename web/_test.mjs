@@ -600,6 +600,19 @@ for (const [name, cfg] of Object.entries(cases)) {
   }
 }
 
+{
+  const { parseCfg } = await import("./config.js");
+  const notes = [];
+  const legacy = { icon: "star", icon_side: "top", ring_slot: 1.75, ring_hole: 4 };
+  for (const icons of [undefined, {}, { right: "moon" }]) {
+    const cfg = parseCfg(JSON.stringify({ ...legacy, icons }), notes);
+    assert.deepEqual(cfg.icons, core.cleanIcons(icons?.right ? icons : { top: "star" }));
+    assert.equal(cfg.ringSlot, 7);
+    assert.equal(core.toPython(cfg).ring_slot, 1.75);
+  }
+  assert.deepEqual(notes, []);
+}
+
 /* ---- Share links: a design that leaves through the URL fragment has to come
  * back as the same design. The QR is only the carrier, so the promise under
  * test is the payload: every field, in both directions, plus a size budget that

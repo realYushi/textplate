@@ -62,6 +62,14 @@ try {
   await page.press('#diminput', 'Enter');
   assert.equal(await edit('w'), 60);
   await page.press('#diminput', 'Escape');
+  const saved = page.waitForEvent('download');
+  await page.click('#btnCfgSave');
+  const filePath = await (await saved).path();
+  await page.fill('#text', 'Temp');
+  await page.setInputFiles('#cfgFile', [filePath]);
+  await page.waitForFunction(() => document.querySelector('#text')?.value === 'Mia' && window.__kgChips?.().length === 3);
+  assert.equal(await edit('w'), 60);
+  await page.press('#diminput', 'Escape');
   const grips = await page.evaluate(() => window.__kgGrip());
   assert.ok(grips.every(p => p.x >= 6 && p.x <= 314), 'Width grip clipped after enlargement');
   const slots = () => page.evaluate(() => [...document.querySelectorAll('.iconslot')].map(s => s.ariaLabel));
