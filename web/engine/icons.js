@@ -58,12 +58,12 @@ ICONS.glyphs = {
  * wider than the em box, so the fit is measured on the real outline instead of
  * being derived from the advance.
  */
-export function makeIcon(icon, size, emojiFont = null) {
+export function makeIcon(icon, size, emojiFont = null, textFont = null) {
   const font = emojiFont || ICONS._font;
   if (!font) throw new Error("icon needs the emoji font");
   const text = String(icon || "").trim();
   if (!text) throw new Error("empty icon");
-  const shaped = shapeText(font, text, { sizeMm: Math.max(size, 0.1) });
+  const shaped = shapeText(font, text, { sizeMm: Math.max(size, 0.1), emojiFont: textFont });
   if (!shaped.polys.length) throw new Error(`icon "${text}" has no outline`);
   const bb = bounds(shaped.polys);
   const k = size / Math.max(bb.w, bb.h, 1e-9);
@@ -109,7 +109,7 @@ export function iconIsWord(icon) {
  * and then taken onto the same circle, which is what keeps it attached to the
  * word it belongs to instead of hanging off the bounding box of the arch.
  */
-export function placeIcons(c, textBounds, f, emojiFont, arc = null) {
+export function placeIcons(c, textBounds, f, emojiFont, arc = null, textFont = null) {
   const slots = iconSlots(c);
   const out = { left: null, right: null, top: null, bottom: null };
   const t = textBounds;
@@ -117,7 +117,7 @@ export function placeIcons(c, textBounds, f, emojiFont, arc = null) {
   for (const side of ICON_SIDES) {
     const glyph = iconText(slots[side]);
     if (!glyph) continue;
-    const polys = makeIcon(glyph, c.iconSize * f, emojiFont);
+    const polys = makeIcon(glyph, c.iconSize * f, emojiFont, textFont);
     const i = bounds(polys);
     const ix = (i.x0 + i.x1) / 2, iy = (i.y0 + i.y1) / 2;
     let placed;

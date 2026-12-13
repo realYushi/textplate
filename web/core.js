@@ -33,6 +33,6 @@ export { dropPinholes, extrudePart, groupRings, mergeMeshes, triangulateGrouped 
 
 export { hexRgb } from "./engine/color.js";
 
-export { to3MF, toBinarySTL, toMTL, toOBJ } from "./engine/exporters.js";
+export { printBounds, to3MF, toBinarySTL, toMTL, toOBJ } from "./engine/exporters.js";
 
 export { autoFit, prepareScene, renderPreview, screenGuide } from "./engine/renderer.js";

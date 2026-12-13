@@ -1,4 +1,4 @@
-import { buildModel, prepareScene, hasEmoji, hasIcons, iconSlots, PLACEHOLDER_TEXT } from "../core.js";
+import { buildModel, prepareScene, printBounds, hasEmoji, hasIcons, iconSlots, PLACEHOLDER_TEXT } from "../core.js";
 import { writable } from 'svelte/store';
 import { meshParts } from "../designer/model.ts";
 import { persistCfg } from "../config.js";
@@ -56,8 +56,14 @@ function updateWarnings(model, affected = []) {
     // Neutral when everything in the box is just information; amber only when
     // something will actually print wrong.
     wb.classList.toggle("calm", !nWarn);
-    wb.innerHTML = warn.map((w) => `<div>⚠️ ${w}</div>`).join("")
-      + notes.map((n) => `<div class="note">${n}</div>`).join("");
+    wb.replaceChildren();
+    for (const [index, message] of [...warn, ...notes].entries()) {
+      const line = document.createElement("div");
+      const note = index >= nWarn;
+      if (note) line.className = "note";
+      line.textContent = note ? message : "⚠️ " + message;
+      wb.append(line);
+    }
   } else {
     wb.style.display = "none";
   }
@@ -154,6 +160,7 @@ export function createPreview(view, setDimensions) {
         // A pause in typing may never fire change. Finish with printable geometry.
         buildTimer = setTimeout(() => doBuild(id, false, resize), 180);
       } else {
+        if (hasText) printBounds(parts3d);
         setExport(hasText ? parts3d : null);
         if (hasText) details.assess(model);
         printModel.set(hasText ? { status: 'ready', parts: model.parts } : { status: 'empty' });
@@ -162,6 +169,13 @@ export function createPreview(view, setDimensions) {
       view.invalidate();
     } catch (err) {
       if (id !== revision) return;
+      // Keep an oversized model adjustable with the dimension handles.
+      if (!(err instanceof RangeError)) {
+        width = undefined;
+        view.setScene(null);
+        setDimensions(null);
+        updateLegend([], true);
+      }
       printModel.set({ status: 'error' });
       reportError(err);
     } finally {

@@ -2,7 +2,33 @@
  * Bambu/Orca project metadata. Colours come from engine/color.js. */
 import { hexRgb, normHex, rgbToHex8 } from "./color.js";
 
+const bedSize = 180;
+
+// Measure all finished parts together, after any product-specific shaping.
+export function printBounds(parts) {
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity;
+  for (const { mesh } of parts) {
+    for (const [x, y, z] of mesh.verts) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+  }
+  const width = maxX - minX, height = maxY - minY;
+  if (!(width > 0 && height > 0 && maxZ > minZ)) throw new Error("No printable mesh.");
+  if (width > bedSize || height > bedSize || minZ < 0 || maxZ > bedSize) {
+    throw new RangeError(`The finished design does not fit the ${bedSize} mm print bed. Reduce the size or shorten the text.`);
+  }
+  return { minX, maxX, minY, maxY, width, height };
+}
+
 export function toBinarySTL(mesh) {
+  printBounds([{ mesh }]);
   const n = mesh.tris.length;
   const buf = new ArrayBuffer(84 + n * 50);
   const dv = new DataView(buf);
@@ -27,6 +53,7 @@ export function toBinarySTL(mesh) {
 }
 
 export function toOBJ(parts) {
+  printBounds(parts);
   const lines = ["# textplate export\n"];
   let off = 1;
   for (const p of parts) {
@@ -104,19 +131,10 @@ export function to3MF(parts, title = "textplate") {
   const FIRST = 2;                      // 1 is the basematerials group
   const WRAP = FIRST + parts.length;    // the object the build item places
 
-  // Keep placement and the project profile on the same A1 mini bed.
-  const bedSize = 180;
-  let minX = Infinity, maxX = -Infinity;
-  let minY = Infinity, maxY = -Infinity;
-
+  const { minX, maxX, minY, maxY } = printBounds(parts);
   const volumes = parts.map((p, i) => {
-    const verts = p.mesh.verts.map(([x, y, z]) => {
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y);
-      maxY = Math.max(maxY, y);
-      return `     <vertex x="${f3(x)}" y="${f3(y)}" z="${f3(z)}"/>`;
-    }).join("\n");
+    const verts = p.mesh.verts.map(([x, y, z]) =>
+      `     <vertex x="${f3(x)}" y="${f3(y)}" z="${f3(z)}"/>`).join("\n");
     const tris = p.mesh.tris.map((t) =>
       `     <triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("\n");
     return `  <object id="${FIRST + i}" type="model" name="${escapeXml(p.name)}"`
@@ -129,9 +147,7 @@ export function to3MF(parts, title = "textplate") {
   const components = parts.map((_, i) =>
     `    <component objectid="${FIRST + i}"/>`);
 
-  const placement = minX === Infinity
-    ? "0 0 0"
-    : `${f3((bedSize - minX - maxX) / 2)} ${f3((bedSize - minY - maxY) / 2)} 0`;
+  const placement = `${f3((bedSize - minX - maxX) / 2)} ${f3((bedSize - minY - maxY) / 2)} 0`;
   const transform = `1 0 0 0 1 0 0 0 1 ${placement}`;
 
   const mainModel = `<?xml version="1.0" encoding="UTF-8"?>
@@ -201,7 +217,7 @@ ${partEntries}
   "nozzle_diameter": ["0.4"],
   "print_settings_id": "0.20mm Standard @BBL A1M",
   "printable_area": ["0x0", "${bedSize}x0", "${bedSize}x${bedSize}", "0x${bedSize}"],
-  "printable_height": "180",
+  "printable_height": "${bedSize}",
   "bed_exclude_area": [],
   "layer_height": "0.2",
   "wall_loops": "2",

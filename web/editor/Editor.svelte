@@ -57,7 +57,7 @@
                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         <span class="unit">mm</span>
       </div>
-      <div class="warnbox" id="warnbox"></div>
+      <div class="warnbox" id="warnbox" role="alert"></div>
       <div class="legend" id="legend"></div>
       <!-- Two wordings, one visible at a time: a phone has no right button and no
            scroll wheel, so telling a thumb to right-drag is worse than saying

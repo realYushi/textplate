@@ -55,6 +55,10 @@ one place and only the reader hides anything.
 
 ## Emoji and icons
 
+If neither the selected font nor the emoji font can draw a character, the
+editor names it and blocks mesh downloads. Change the text or select a font
+that covers it. The designer does not substitute a box or a system font.
+
 Emoji go straight into the text box — from the system picker (Ctrl+Cmd+Space on
 macOS, Win+. on Windows) or by pasting. The four **icon slots** take one emoji
 each, and a 40-tile palette under them fills whichever slot is aimed at.
@@ -613,6 +617,13 @@ chance to change the shape before meshing. Switch to Door plate to try a
 rounded rectangle. Each edit has a revision number. Export uses the meshes
 from the matching preview.
 
+The worker measures all mesh vertices after the product changes the shape.
+For example, the door plate adds 12 mm to the base width. The finished design
+must fit the 180 × 180 mm bed and stay within 0 to 180 mm in Z. The worker
+reports an error instead of approving an oversized preview. The full editor
+keeps the size handles available so you can shrink the design. The 3MF, STL,
+and OBJ writers enforce the same limit. No writer scales the model to fit.
+
 After `pnpm build`, serve the example from the repository root with
 `python3 -m http.server 8186 --bind 127.0.0.1 --directory examples/simple-designer/dist`.
 In another terminal run `ego-browser nodejs < examples/simple-designer/check-browser.mjs`
@@ -646,7 +657,7 @@ The full editor's JSON and share links use their existing formats.
 
 Run `pnpm pack:designer --check` at the repository root after installing the workspace.
 This generates TypeScript declarations and builds the sample again in a temporary
-project using the archive. The check uses the local pnpm cache. Copy the resulting
+project using the archive. The check prefers cached dependencies and fetches missing ones. Copy the resulting
 `build/textplate-designer-0.1.0.tgz` into the consuming project and run
 `pnpm add ./textplate-designer-0.1.0.tgz` there. Use the sample's worker and Vite
 configuration as a reference. Keep the bundled licence and font notices with

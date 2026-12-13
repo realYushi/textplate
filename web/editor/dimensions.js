@@ -626,5 +626,8 @@ export function bindDimensions(view, setTarget) {
     }
   }
   let info;
-  return next => { info = next; };
+  return next => {
+    info = next;
+    if (!info) drawOverlay();
+  };
 }

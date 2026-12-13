@@ -4,6 +4,7 @@
  *
  *   node _test.mjs
  */
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,15 @@ const font = globalThis.opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byte
 const ebuf = fs.readFileSync(path.join(here, "..", "textplate", "fonts", "NotoEmoji.ttf"));
 const emojiFont = globalThis.opentype.parse(ebuf.buffer.slice(ebuf.byteOffset, ebuf.byteOffset + ebuf.byteLength));
 core.ICONS._font = emojiFont;
+
+// Missing lettering must not turn into printable copies of the same box.
+for (const text of ["王芳", "李明", "Māia\n王🎂"]) {
+  for (const fast of [true, false]) {
+    assert.throws(() => core.buildModel({ text }, font, { fast, emojiFont }), /unsupported character/i);
+  }
+}
+const lettering = text => core.buildModel({ text }, font, { emojiFont }).parts;
+assert.deepEqual(lettering("Ma\u0304ia\tJosé\n👩‍👧 🇳🇿 1️⃣"), lettering("Māia José\n👩‍👧 🇳🇿 1️⃣"));
 
 /**
  * Mesh audit: every undirected edge must be shared by exactly two triangles,
@@ -707,6 +717,27 @@ for (const [name, cfg] of Object.entries(cases)) {
   } else {
     console.log(`PASS  share link        ${url.length} chars of link, ${n} modules, every field round-trips`);
   }
+}
+
+// The finished product spans all parts, not just the original base.
+{
+  const parts = lettering("Māia").map(p => ({ ...p, mesh: core.extrudePart(p) }));
+  const verts = parts.flatMap(p => p.mesh.verts);
+  const edge = Math.min(...verts.map(v => v[0])) + 180;
+  const vertex = parts.at(-1).mesh.verts[0];
+  vertex[0] = edge;
+  const zip = globalThis.fflate.unzipSync(core.to3MF(parts));
+  const xml = new TextDecoder().decode(zip["3D/3dmodel.model"]);
+  const dx = Number(xml.match(/<item .*?transform="([^"]+)"/)[1].split(" ")[9]);
+  const xs = Array.from(xml.matchAll(/<vertex x="([^"]+)"/g), m => Number(m[1]) + dx);
+  assert.ok(Math.abs(Math.min(...xs)) < 1e-6 && Math.abs(Math.max(...xs) - 180) < 1e-6);
+  vertex[0] += 0.01;
+  assert.throws(() => core.to3MF(parts), /180 mm/);
+  assert.throws(() => core.toOBJ(parts), /180 mm/);
+  assert.throws(() => core.toBinarySTL(core.mergeMeshes(parts.map(p => p.mesh))), /180 mm/);
+  vertex[0] = 0;
+  vertex[1] += 220;
+  assert.throws(() => core.to3MF(parts), /180 mm/);
 }
 
 /* ---- 3MF packaging: colours reach the slicer palette, and any core reader
