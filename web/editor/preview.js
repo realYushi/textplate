@@ -1,10 +1,13 @@
 import { buildModel, prepareScene, hasEmoji, hasIcons, iconSlots, PLACEHOLDER_TEXT } from "../core.js";
+import { writable } from 'svelte/store';
 import { meshParts } from "../designer/model.ts";
 import { persistCfg } from "../config.js";
 import { emojiFont, loadEmoji, loadFont } from "./fonts.js";
 import { setExport, reportError } from "./files.js";
 import { cfg, picker } from "./panel.svelte.js";
 const $ = (id) => document.getElementById(id);
+
+export const printModel = writable({ status: 'building' });
 
 export function syncSizeControls() {
   $("scaleholerow")?.classList.toggle("off", !(cfg.targetWidth > 0 || cfg.targetH > 0 || cfg.targetZ > 0 || Math.abs(cfg.scale - 1) > 1e-6));
@@ -51,6 +54,7 @@ export function createPreview(view, setDimensions) {
   function scheduleBuild(during = false, delay = null, resize = false) {
     const id = ++revision;
     setExport(null);
+    printModel.set({ status: 'building' });
     clearTimeout(buildTimer);
     const dragGap = Math.max(DRAG_INTERVAL_MIN, Math.round(lastBuildMs * 1.4));
     const gap = delay ?? (during ? dragGap : 40);
@@ -130,11 +134,13 @@ export function createPreview(view, setDimensions) {
         buildTimer = setTimeout(() => doBuild(id, false, resize), 180);
       } else {
         setExport(hasText ? parts3d : null);
+        printModel.set(hasText ? { status: 'ready', parts: model.parts } : { status: 'empty' });
       }
       persistCfg(cfg);
       view.invalidate();
     } catch (err) {
       if (id !== revision) return;
+      printModel.set({ status: 'error' });
       reportError(err);
     } finally {
       if (id === revision) cv.classList.remove("busy");

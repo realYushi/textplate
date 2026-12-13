@@ -11,6 +11,10 @@ importers:
       svelte:
         specifier: ^5.46.4
         version: 5.60.2
+    devDependencies:
+      '@textplate/inkpath':
+        specifier: workspace:*
+        version: link:packages/inkpath
 
   examples/simple-designer:
     dependencies:
@@ -34,11 +38,16 @@ importers:
         specifier: ^8.4.2
         version: 8.4.2
 
+  packages/inkpath: {}
+
   web:
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.3.3
         version: 7.3.3(svelte@5.60.2)(vite@8.4.2)
+      '@textplate/inkpath':
+        specifier: workspace:*
+        version: link:../packages/inkpath
       svelte:
         specifier: ^5.46.4
         version: 5.60.2

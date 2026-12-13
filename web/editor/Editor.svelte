@@ -1,5 +1,6 @@
 <script>
   import Designer from '../designer/Designer.svelte';
+  import PrintPreview from './PrintPreview.svelte';
   import AdvancedPanel from './AdvancedPanel.svelte';
   let { actions } = $props();
 </script>
@@ -42,6 +43,7 @@
     </div>
   {/snippet}
   {#snippet overlay()}
+      <PrintPreview />
       <!-- Inline editor for a dimension chip. Positioned over the canvas, so it
            appears exactly where the number being changed is. -->
       <!-- A div, not a <form>. Password managers key on a lone text-ish input

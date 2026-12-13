@@ -8,6 +8,7 @@
     "dev": "vite"
   },
   "devDependencies": {
+    "@textplate/inkpath": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "svelte": "^5.46.4",
     "svelte-check": "^4",

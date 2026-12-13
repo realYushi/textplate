@@ -508,6 +508,38 @@ pnpm --filter simple-designer dev       # example, in a second terminal
 node web/_presets.mjs                   # regenerate icons.js after palette edits
 ```
 
+### Print Preview
+
+Choose **Print Preview** in the 3D view, then pick a part and its Z range.
+**Original** and **Estimated print** show the same area at the same scale.
+The estimate uses the part's polygons and a round 0.4 mm nozzle. It removes
+thin strokes, rounds corners, and closes narrow gaps and holes. This geometric
+approximation works without a model. It cannot reproduce slicer toolpaths.
+
+Inkpath gives separate `0.4A` advice on coverage, missing solids, and blocked
+holes. It returns a fraction per outline without locating the deposits.
+**Inspect** highlights the original outline and zooms both views. Higher
+percentages mean more coverage on a solid or more blockage in a hole.
+Choose **All outlines** to reset the view. Both estimates can miss defects.
+Check toolpaths in your slicer before printing.
+
+The editor includes the JS adapter. Supply a trusted Inkpath `.wasm` or
+`.wasm.gz` file when prompted. It stays in memory in this tab. Closing the
+preview stops both workers and clears their caches. Inkpath requires WebAssembly
+SIMD, plus gzip decompression for compressed files.
+
+If you have the [authorized local import](../packages/inkpath/README.md),
+you can opt in to automatic loading during development. From the repo root run
+
+```bash
+INKPATH_LOCAL=1 pnpm --filter @textplate/editor dev
+```
+
+Open the printed `http://127.0.0.1` URL. The editor requests the private gzip
+only when you open Print Preview with a part to assess. The route requires a
+same-origin loopback request. Keep this server local and stop it with Ctrl+C.
+Never commit, publish or copy the private files into the web build.
+
 ### Check mobile editing and export
 
 Run these commands from the repository root with Ego Lite and `unzip` installed.

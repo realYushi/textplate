@@ -63,16 +63,20 @@ async function bundle(fontMap) {
   const [{ output }] = await build({
     root: here,
     logLevel: 'warn',
-    define: { 'import.meta.inlineFontUrls': JSON.stringify(fontMap) },
+    define: { 'import.meta.inlineFontUrls': JSON.stringify(fontMap), 'import.meta.url': 'document.baseURI' },
     build: {
       write: false,
       lib: { entry: path.join(here, 'app.js'), formats: ['iife'], name: 'Textplate' },
     },
   });
-  if (output.length !== 1 || output[0].type !== 'chunk') {
+  // Inline the bundled JS worker so the same adapter also works from file://.
+  const [app, worker] = output;
+  if (output.length !== 2 || app.type !== 'chunk' || worker.type !== 'asset' ||
+      !/^assets\/worker-[\w-]+\.js$/.test(worker.fileName) || !app.code.includes('/' + worker.fileName)) {
     throw new Error('The offline editor must bundle into one script');
   }
-  return output[0].code.replace(/<\/script/gi, '<\\/script');
+  const url = 'data:text/javascript;base64,' + Buffer.from(worker.source).toString('base64');
+  return app.code.replace('/' + worker.fileName, url).replace(/<\/script/gi, '<\\/script');
 }
 const linkedFonts = Object.fromEntries(
   Object.entries(fontFiles).map(([name, file]) => [name, `./fonts/${file}`]),

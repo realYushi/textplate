@@ -18,6 +18,9 @@
     "./model": "./web/designer/model.ts",
     "./fonts/*.ttf": "./textplate/fonts/*.ttf"
   },
+  "devDependencies": {
+    "@textplate/inkpath": "workspace:*"
+  },
   "peerDependencies": {
     "svelte": "^5.46.4"
   },
@@ -26,7 +29,7 @@
   "scripts": {
     "build": "pnpm -r run build",
     "pack:designer": "node web/pack-designer.mjs",
-    "test": "node --experimental-strip-types --test examples/simple-designer/session.test.mjs && node web/_test.mjs && node web/_presets.mjs --check",
+    "test": "node --experimental-strip-types --test examples/simple-designer/session.test.mjs packages/inkpath/inkpath.test.mjs web/editor/print.test.mjs && node web/_test.mjs && node web/_presets.mjs --check",
     "check": "pnpm -r run check"
   }
 }
