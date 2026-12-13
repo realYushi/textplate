@@ -508,6 +508,29 @@ pnpm --filter simple-designer dev       # example, in a second terminal
 node web/_presets.mjs                   # regenerate icons.js after palette edits
 ```
 
+### Fine details and Auto-resize
+
+After you pause editing, a worker checks raised text, icons and inlays using
+Print Preview's 0.4 mm nozzle approximation. A warning appears above the
+canvas if the estimate covers less than 95% of a part, misses more than half
+of a solid or fills more than half of a hole. The last two checks ignore
+features of 0.01 mm² or less. Empty recesses have no separate extrusion to
+check. This runs locally without Inkpath, even with Print Preview closed.
+
+**Auto-resize** shows the proposed control values and the current and proposed
+plate width × depth. It changes only the affected size controls when you click.
+**Undo resize** restores them until you edit the design again. For multiline
+text, the used sizes grow together, rounded to the slider steps.
+
+The search tries the next slider step, then 1 mm increments, refining the
+first passing interval. It rebuilds the proposal and checks all text and icon
+parts for detail loss and thin strokes. Results can vary between adjacent
+sizes, so the search can miss a smaller usable size. It respects Max width,
+leaves pinned dimensions and manual scales alone, and stops at the slider
+limits, four times the starting size or a 160 mm footprint per axis. If no
+size passes, try a bolder font or simpler icon. Check the toolpaths in your
+slicer before printing. A quiet estimate can still miss defects.
+
 ### Print Preview
 
 Choose **Print Preview** in the 3D view, then pick a part and its Z range.

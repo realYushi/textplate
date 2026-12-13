@@ -1,6 +1,7 @@
 <script>
   import Designer from '../designer/Designer.svelte';
   import PrintPreview from './PrintPreview.svelte';
+  import DetailNotice from './DetailNotice.svelte';
   import AdvancedPanel from './AdvancedPanel.svelte';
   let { actions } = $props();
 </script>
@@ -41,6 +42,7 @@
       </button>
       <button class="btn primary" id="btn3mf" title="Generate a 3MF with filament colors">Generate 3MF</button>
     </div>
+    <DetailNotice />
   {/snippet}
   {#snippet overlay()}
       <PrintPreview />

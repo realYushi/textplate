@@ -1,6 +1,7 @@
 import { EMOJI_FONT, fontUrls } from "../fonts.js";
 import { ICONS } from "../core.js";
 const fontCache = new Map();
+const fontBytes = new Map();
 
 /**
  * The emoji font is ~0.9 MB of outlines; the bundler stores it deflated and
@@ -29,8 +30,19 @@ export async function loadFont(name, url = fontUrls[name]) {
   }
   const font = globalThis.opentype.parse(buf);
   if (name === EMOJI_FONT) font.__emoji = true;
+  fontBytes.set(name, buf);
   fontCache.set(name, font);
   return font;
+}
+
+// The resize worker needs the same faces as the editor, including offline.
+// Share the vendored parser instead of bundling a second copy in the page.
+export async function resizeFonts(worker, design, affected, original) {
+  const script = document.querySelector('script[src="libs/opentype.min.js"], script[data-src="libs/opentype.min.js"]');
+  // A worker on file:// cannot import a blob URL created by the page.
+  const parser = script.src || `data:text/javascript,${encodeURIComponent(script.textContent)}`;
+  return worker.assess({ design, affected, original, parser,
+    font: fontBytes.get(design.font), emoji: fontBytes.get(EMOJI_FONT) });
 }
 
 export let emojiFont;

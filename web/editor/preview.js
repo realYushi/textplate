@@ -2,11 +2,14 @@ import { buildModel, prepareScene, hasEmoji, hasIcons, iconSlots, PLACEHOLDER_TE
 import { writable } from 'svelte/store';
 import { meshParts } from "../designer/model.ts";
 import { persistCfg } from "../config.js";
-import { emojiFont, loadEmoji, loadFont } from "./fonts.js";
+import { emojiFont, loadEmoji, loadFont, resizeFonts } from "./fonts.js";
+import { createDetailAdvice } from './detailAdvice.js';
+import { loadNozzle } from './print.js';
 import { setExport, reportError } from "./files.js";
 import { cfg, picker } from "./panel.svelte.js";
 const $ = (id) => document.getElementById(id);
 
+export const detailNotice = writable(null);
 export const printModel = writable({ status: 'building' });
 
 export function syncSizeControls() {
@@ -41,6 +44,25 @@ function updateLegend(parts3d, emptyModel) {
     .join("");
 }
 
+function updateWarnings(model, affected = []) {
+  // Keep the legacy stroke probe for other parts, without warning twice for
+  // one extrusion once its area-based estimate is available.
+  const warn = model.warnings.filter(w => !affected.some(role => model.thin[role] === w));
+  const nWarn = warn.length;
+  const wb = $("warnbox");
+  const notes = model.notes || [];
+  if (nWarn || notes.length) {
+    wb.style.display = "block";
+    // Neutral when everything in the box is just information; amber only when
+    // something will actually print wrong.
+    wb.classList.toggle("calm", !nWarn);
+    wb.innerHTML = warn.map((w) => `<div>⚠️ ${w}</div>`).join("")
+      + notes.map((n) => `<div class="note">${n}</div>`).join("");
+  } else {
+    wb.style.display = "none";
+  }
+}
+
 export function createPreview(view, setDimensions) {
   const cv = view.canvas;
   let lastShapeKey = "";
@@ -50,9 +72,20 @@ export function createPreview(view, setDimensions) {
   let lastBuildAt = 0;
   let lastBuildMs = 200;       // measured, used to size the drag interval
   const DRAG_INTERVAL_MIN = 130;
+  let lastModel, affected;
+  const details = createDetailAdvice(cfg, () => {
+    picker.size = null;
+    view.releaseFit();
+    scheduleBuild(false, 0);
+  }, notice => {
+    affected = notice?.affected;
+    if (affected && lastModel) updateWarnings(lastModel, affected);
+    detailNotice.set(notice);
+  }, loadNozzle, resizeFonts);
 
   function scheduleBuild(during = false, delay = null, resize = false) {
     const id = ++revision;
+    details.invalidate();
     setExport(null);
     printModel.set({ status: 'building' });
     clearTimeout(buildTimer);
@@ -99,8 +132,6 @@ export function createPreview(view, setDimensions) {
       setDimensions(hasText ? model.info : null);
       const ms = Math.round(performance.now() - t0);
       lastBuildMs = ms;
-      const warn = model.warnings;
-      const nWarn = warn.length;
       syncSizeControls();
       const scaled = Math.abs((model.info.objScale ?? 1) - 1) > 1e-6;
       if (!fast || document.activeElement !== $("sizeLine1")) {
@@ -116,24 +147,15 @@ export function createPreview(view, setDimensions) {
       // one. Fading it is what makes it read as a ghost of a design to aim at
       // rather than as the user's piece.
       document.querySelector(".viewwrap")?.classList.toggle("empty", emptyModel);
-      const wb = $("warnbox");
-      const notes = model.notes || [];
-      if (nWarn || notes.length) {
-        wb.style.display = "block";
-        // Neutral when everything in the box is just information; amber only when
-        // something will actually print wrong.
-        wb.classList.toggle("calm", !nWarn);
-        wb.innerHTML = warn.map((w) => `<div>⚠️ ${w}</div>`).join("")
-          + notes.map((n) => `<div class="note">${n}</div>`).join("");
-      } else {
-        wb.style.display = "none";
-      }
+      lastModel = model;
+      updateWarnings(model, affected);
       updateLegend(parts3d, emptyModel);
       if (fast) {
         // A pause in typing may never fire change. Finish with printable geometry.
         buildTimer = setTimeout(() => doBuild(id, false, resize), 180);
       } else {
         setExport(hasText ? parts3d : null);
+        if (hasText) details.assess(model);
         printModel.set(hasText ? { status: 'ready', parts: model.parts } : { status: 'empty' });
       }
       persistCfg(cfg);

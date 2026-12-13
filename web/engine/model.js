@@ -406,20 +406,25 @@ function buildOnce(cfg, font, opts = {}) {
     effSize2: round(c.sizeLine2),
     parts: parts.map((p) => ({ name: p.name, color: p.color, z0: round(p.z0), z1: round(p.z1) })),
   };
+  const thin = {};
   // thin-feature warning via erosion probe (several offset rounds — not for fast mode)
   if (!fast) {
-    const thin = minFeature(textPolys);
-    if (thin > 0 && thin < THIN_STROKE_MM) warn.push(`thinnest text feature ≈ ${thin.toFixed(2)} mm — risky with a 0.4 mm nozzle`);
+    const thinText = minFeature(textPolys);
+    if (thinText > 0 && thinText < THIN_STROKE_MM) {
+      thin.text = `thinnest text feature ≈ ${thinText.toFixed(2)} mm — risky with a 0.4 mm nozzle`;
+      warn.push(thin.text);
+    }
     // Emoji are line-art, so icons hit this limit sooner than text does: at
     // 11 mm, ❤️ has a 0.62 mm stroke but ⭐ only 0.44 mm.
     if (iconPolys) {
       const thinIcon = minFeature(iconPolys);
       if (thinIcon > 0 && thinIcon < THIN_STROKE_MM) {
-        warn.push(`thinnest icon stroke ≈ ${thinIcon.toFixed(2)} mm — enlarge the icon or pick a chunkier one`);
+        thin.icon = `thinnest icon stroke ≈ ${thinIcon.toFixed(2)} mm — enlarge the icon or pick a chunkier one`;
+        warn.push(thin.icon);
       }
     }
   }
-  return { cfg: c, parts, info, warnings: warn, notes, fitted: f };
+  return { cfg: c, parts, info, warnings: warn, notes, thin, fitted: f };
 }
 
 /**
