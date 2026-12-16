@@ -1,6 +1,6 @@
 {
   "name": "@textplate/designer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "type": "module",
   "files": [
@@ -16,6 +16,14 @@
     "./geometry": "./web/engine/geometry.js",
     "./Designer.svelte": "./web/designer/Designer.svelte",
     "./model": "./web/designer/model.ts",
+    "./runtime/clipper": "./web/libs/clipper.js",
+    "./runtime/earcut": "./web/libs/earcut.min.js",
+    "./runtime/opentype": "./web/libs/opentype.min.js",
+    "./runtime/fflate": "./web/libs/fflate.min.js",
+    "./LICENSE": "./LICENSE",
+    "./THIRD-PARTY-NOTICES.md": "./THIRD-PARTY-NOTICES.md",
+    "./licenses/OFL-1.1.txt": "./textplate/fonts/licenses/OFL-1.1.txt",
+    "./licenses/*.txt": "./licenses/*.txt",
     "./fonts/*.ttf": "./textplate/fonts/*.ttf"
   },
   "devDependencies": {

@@ -46,6 +46,8 @@ The CLI needs Python 3.10+. Use Node.js 22.12+ and pnpm 10 for the browser works
 See [Develop](web/README.md#develop) to run either designer locally.
 The generated HTML opens directly in a browser.
 
+Run `pnpm pack:designer --check` to build the designer archive in `build/` and test a standalone consumer. Change the package version for each new release. Consumers can resolve scripts through `@textplate/designer/runtime/` with the names `clipper`, `earcut`, `opentype` and `fflate`. Use `fonts/*.ttf` for fonts and `LICENSE`, `THIRD-PARTY-NOTICES.md` and `licenses/*.txt` for redistribution notices.
+
 The browser app is not in the repository (`web/dist/` is generated) — build it
 once with the command above. The 21 fonts are: they ship inside the Python
 package at `textplate/fonts/`, and the app's build copies them from there —
