@@ -14,7 +14,7 @@
 // reopen p1 within this space.
 import fs from "node:fs";
 
-export const BUILD = "file:///Users/yushi.cui/keychain-gen/web/dist/textplate.html";
+export const BUILD = new URL("./dist/textplate.html", import.meta.url).href;
 const ID_FILE = "/tmp/kg-space-id";
 
 /**
