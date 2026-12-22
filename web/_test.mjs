@@ -29,6 +29,39 @@ for (const f of ["clipper.js", "earcut.min.js", "fflate.min.js", "opentype.min.j
 }
 for (const k of ["ClipperLib", "earcut", "fflate", "opentype"]) globalThis[k] = ctx[k];
 
+// A scanbeam can compare many ordered neighbours without needing any points.
+{
+  const { Clipper, TEdge, IntPoint0 } = ctx.ClipperLib;
+  const clip = new Clipper();
+  const left = new TEdge(), right = new TEdge();
+  clip.m_ActiveEdges = left;
+  left.NextInAEL = right;
+  right.PrevInAEL = left;
+  left.Bot.Y = right.Bot.Y = left.Curr.Y = right.Curr.Y = 10;
+  right.Bot.X = right.Top.X = 10;
+  clip.SetDx(left);
+  clip.SetDx(right);
+  let points = 0;
+  ctx.ClipperLib.IntPoint0 = class extends IntPoint0 {
+    constructor() { super(); points++; }
+  };
+  try {
+    clip.BuildIntersectList(0);
+    assert.equal(points, 0, "ordered edges need no intersection points");
+    assert.equal(clip.m_IntersectList.length, 0);
+  } finally {
+    ctx.ClipperLib.IntPoint0 = IntPoint0;
+  }
+  left.Top.X = 10;
+  right.Top.X = 0;
+  clip.SetDx(left);
+  clip.SetDx(right);
+  clip.BuildIntersectList(0);
+  assert.equal(clip.m_IntersectList.length, 1);
+  const { Pt } = clip.m_IntersectList[0];
+  assert.deepEqual([Pt.X, Pt.Y], [5, 5]);
+}
+
 const core = await import("./core.js");
 
 const buf = fs.readFileSync(path.join(here, "..", "textplate", "fonts", "DynaPuff.ttf"));

@@ -5193,10 +5193,9 @@
 			while (e.NextInSEL !== null)
 			{
 				var eNext = e.NextInSEL;
-				var pt = new ClipperLib.IntPoint0();
-				//console.log("e.Curr.X: " + e.Curr.X + " eNext.Curr.X" + eNext.Curr.X);
 				if (e.Curr.X > eNext.Curr.X)
 				{
+					var pt = new ClipperLib.IntPoint0();
 					this.IntersectPoint(e, eNext, pt);
 					if (pt.Y < topY)
 					{
